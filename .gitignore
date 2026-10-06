@@ -1,0 +1,15 @@
+# Compilacion de Arduino (arduino-cli --output-dir, IDE)
+build/
+*.hex
+*.elf
+
+# Python
+__pycache__/
+*.pyc
+
+# KiCad: respaldos, cache y archivos de sesion
+*-backups/
+*.kicad_prl
+fp-info-cache
+*.lck
+_autosave-*

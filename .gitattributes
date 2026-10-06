@@ -1,0 +1,2 @@
+# El firmware y las pruebas se escribieron con LF; que Windows no los convierta.
+* text=auto eol=lf

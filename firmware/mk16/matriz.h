@@ -37,6 +37,13 @@ public:
     }
   }
 
+  // Teclas apretadas ahora, ya filtradas: una mascara por tecla.
+  uint16_t presionadas() const { return estable_; }
+
+  // Cuanto lleva la tecla sin cambiar. Si esta apretada, es cuanto lleva
+  // apretada (desde el ultimo rebote, unos pocos ms de diferencia).
+  uint32_t msSinCambio(uint8_t id, uint32_t ahora) const { return ahora - tCambio_[id]; }
+
 private:
   uint16_t ultima_;                    // ultima lectura sin filtrar, 1 mascara por tecla
   uint16_t estable_;                   // estado filtrado, 1 mascara por tecla

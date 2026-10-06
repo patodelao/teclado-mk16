@@ -3,50 +3,97 @@
 Firmware para el teclado de 16 teclas: Arduino Uno, matriz 4×4 con diodos,
 OLED SSD1306 128×64 y Bluetooth HC-06.
 
+Desde la **v2.0.0** el teclado es parte del home-lab: le habla **directo al
+servidor** (el Mac mini, en la misma pieza) por Bluetooth y en los dos
+sentidos. Manda las teclas, y recibe qué hace cada una, la hora, qué está
+encendido y el resultado de cada acción. El lado del servidor está en el repo
+`homelab`, carpeta `teclado/` (puente `teclado_mk16.py` y mapa `teclado.toml`).
+
 ## Qué hace
 
-- Pantalla de arranque con nombre y versión.
-- Barra de estado con el nombre del dispositivo y un icono de enlace que
-  destella cada vez que se transmite una tecla.
-- Muestra la última tecla en grande; la caja se llena mientras está presionada.
+- **Pantalla principal:** barra con el nombre, la **hora del servidor** y el
+  estado del enlace (cruz si no hay servidor). Abajo, la última tecla en grande,
+  la mascota y una línea que muestra el contador histórico o, por 3 s, el
+  **resultado de la última acción** que manda el servidor (*Pieza ON*).
+- **Mantener:** las teclas con acción al mantener muestran una barra de
+  progreso bajo la caja; a los 0,6 s se dispara y la caja se llena.
+- **ESC es del teclado** y no se envía. Tocarla alterna con el **mapa**: la
+  pantalla entera como grilla 4×4 con la etiqueta de cada tecla en su lugar,
+  en video inverso las que tienen su luz encendida. Mantenerla muestra los
+  **datos del equipo**: pulsaciones, tiempo encendido, enlace, hora, crc del
+  mapa y líneas descartadas.
+- **Mapa de teclas en EEPROM:** lo decide el servidor y queda guardado, así el
+  mapa se ve aunque el teclado arranque sin enlace.
+- **Alertas** del servidor: despiertan la pantalla y quedan en video inverso
+  hasta la próxima tecla.
 - Contador histórico de pulsaciones, guardado en la EEPROM.
-- Mascota animada: respira, parpadea, salta al presionar y se duerme tras
-  30 s sin teclas.
-- Ahorro de pantalla: atenúa a los 30 s y apaga a los 5 min. Cualquier tecla
-  la despierta.
-- Envía cada evento por USB (115200 baudios) y por Bluetooth (9600 baudios).
+- Mascota animada: respira, parpadea, salta al presionar y se duerme tras 30 s
+  sin teclas.
+- Ahorro de pantalla: atenúa a los 30 s sin actividad y apaga a los 5 min.
+  Cualquier tecla, aviso o alerta la despierta. El contraste lo ajusta el
+  servidor (de noche lo baja).
 
 ## Protocolo
 
-Texto, una línea por evento, campos separados por comas.
+Texto, una línea por mensaje. Sale y entra por Bluetooth (9600 baudios) **y**
+por USB (115200): por USB se puede probar todo con un monitor serie, o
+enchufarlo por cable al servidor.
+
+Del teclado al servidor:
 
 | Línea | Significado |
 |---|---|
-| `I,<nombre>,<versión>` | Se envía una vez al arrancar |
+| `I,<nombre>,<versión>,<crc>` | Al arrancar, con el crc del mapa que tiene |
 | `K,<id>,<1 o 0>,<etiqueta>` | Tecla presionada (1) o soltada (0) |
+| `M,<id>` | Tecla mantenida 0,6 s (solo si el mapa le da acción al mantener o repetir) |
+| `?` | El crc del mapa no coincide con el del servidor: que lo reenvíe |
+
+Del servidor al teclado, cada línea terminada en `*` y el XOR de sus bytes en
+hexadecimal (como NMEA). Las que no cierran se descartan:
+
+| Línea | Significado |
+|---|---|
+| `H,<HH:MM>,<crc>,<activas>` | Latido cada 5 s: hora, crc del mapa y máscara de teclas activas (hex) |
+| `L,<id>,<banderas>,<etiqueta>` | Una tecla del mapa. Banderas: 1 = mantener, 2 = repetir |
+| `T,<texto>` | Aviso breve (10 caracteres) en la línea inferior |
+| `A,<texto>` | Alerta: despierta la pantalla y se queda hasta la próxima tecla |
+| `B,<contraste>` | Contraste de la pantalla activa, 0 a 255 |
 
 `id` va de `00` a `15` y vale `fila × 4 + columna`, contando desde la esquina
-superior izquierda. Ejemplo: `K,00,1,ESC`.
+superior izquierda. Ejemplo: `K,05,1,PEL`. Sin latidos durante 15 s el
+teclado se da por desconectado.
+
+El **checksum** existe porque `SoftwareSerial` apaga las interrupciones
+mientras transmite: un byte que llega justo cuando se envía una tecla se
+corrompe. Todo lo que manda el servidor es estado y se repite en el próximo
+latido, así que una línea perdida se arregla sola.
+
+El **crc del mapa** es un CRC-8 (polinomio 0x07) de las teclas 1 a 15: la
+bandera y la etiqueta rellena con ceros a 3 bytes. El servidor calcula lo
+mismo (`crc_mapa()` en `teclado_mk16.py`).
 
 ## Archivos
 
 | Archivo | Contenido |
 |---|---|
-| `mk16.ino` | Programa principal: une los módulos y maneja reposo y contador |
+| `mk16.ino` | Programa principal: teclas, mensajes del servidor, vistas y reposo |
 | `config.h` | Nombre, versión, pines y tiempos |
-| `teclas.h` | Etiquetas de las 16 teclas |
+| `teclas.h` | Mapa de teclas: etiquetas y banderas, crc y EEPROM |
 | `matriz.h` | Escaneo y antirrebote de la matriz |
+| `enlace.h` | Recepción de líneas con checksum |
 | `mascota.h` | Comportamiento de la mascota |
 | `pantalla.h` | Todo lo que se dibuja en la OLED |
 | `graficos.h` | Mascota e iconos, generado desde `graficos/` |
 
 ## Cómo personalizarlo
 
+- **Qué hace cada tecla y su etiqueta:** en el servidor, `teclado.toml` del
+  repo `homelab`. Se recarga solo; no hace falta reflashear.
 - **Nombre y versión:** `NOMBRE_DISPOSITIVO` y `VERSION_FIRMWARE` en
   `config.h`. El nombre admite hasta 8 caracteres.
-- **Etiquetas de las teclas:** la tabla de `teclas.h`, hasta 3 caracteres
-  cada una.
-- **Tiempos:** las constantes `T_...` de `config.h`.
+- **Tiempos:** las constantes `T_...` de `config.h` (mantener, aviso, reposo).
+- **Etiquetas de fábrica** (antes del primer mapa): `ETIQUETAS_FABRICA` en
+  `teclas.h`, hasta 3 caracteres.
 - **Dibujos:** edita `graficos/mascota_cuadros.txt` o `graficos/iconos.txt`
   (`#` = píxel encendido, `.` = apagado) y corre
   `python generar_graficos.py` dentro de `graficos/`.
@@ -55,6 +102,20 @@ superior izquierda. Ejemplo: `K,00,1,ESC`.
 
 IDE de Arduino, placa Arduino Uno. Requiere la librería **U8g2** (de oliver).
 `Wire`, `EEPROM` y `SoftwareSerial` vienen con el núcleo AVR.
+
+Con `arduino-cli`, desde la carpeta `firmware`:
+
+```bash
+arduino-cli compile -b arduino:avr:uno mk16
+```
+
+```bash
+arduino-cli upload -p COM5 -b arduino:avr:uno mk16
+```
+
+Ocupa 27,0 KB de 31,5 KB de flash y 1093 B de 2048 B de RAM: la RAM es el
+límite que importa. Las cadenas fijas van con `F()` / `PSTR()` y la OLED se
+maneja sin framebuffer por eso.
 
 ## Conexionado
 
@@ -65,3 +126,7 @@ IDE de Arduino, placa Arduino Uno. Requiere la librería **U8g2** (de oliver).
 | HC-06 TXD | D6 |
 | HC-06 RXD (divisor 1 kΩ / 2 kΩ) | D7 |
 | OLED SDA / SCL | A4 / A5 |
+
+El HC-06 está emparejado con el servidor (PIN 1234). Mientras el servidor lo
+tiene tomado, no acepta otra conexión: para probarlo desde el celular hay que
+parar el servicio `homelab-teclado`.

@@ -2,18 +2,32 @@
   MK-16 - Teclado de 16 teclas con OLED y Bluetooth
   Arduino Uno + matriz 4x4 con diodos + SSD1306 128x64 + HC-06
 
+  Le habla directo al servidor del home-lab (el Mac mini) por Bluetooth, en
+  los dos sentidos: manda las teclas y recibe el mapa de teclas, la hora, el
+  estado de lo que controla cada tecla, avisos y alertas. Ver README.md.
+
   Archivos:
       config.h     identidad, pines y tiempos
-      teclas.h     etiquetas de las teclas
+      teclas.h     mapa de teclas: etiquetas y banderas, en EEPROM
       matriz.h     escaneo y antirrebote
+      enlace.h     lineas del servidor con checksum
       mascota.h    comportamiento de la mascota
       pantalla.h   interfaz de la OLED
       graficos.h   mascota e iconos (generado desde graficos/)
 
-  Eventos (USB a 115200 baudios y Bluetooth a 9600, una linea por evento):
-      I,<nombre>,<version>          al arrancar
+  Del teclado al servidor (USB a 115200 y Bluetooth a 9600, una linea cada uno):
+      I,<nombre>,<version>,<crc>    al arrancar
       K,<id>,<1|0>,<etiqueta>       tecla presionada (1) o soltada (0)
-  id = fila * 4 + columna, de 00 a 15.
+      M,<id>                        tecla mantenida (solo si tiene accion)
+      ?                             el mapa no coincide: pide que lo reenvie
+  id = fila * 4 + columna, de 00 a 15. La tecla 00 (ESC) no se envia.
+
+  Del servidor al teclado, cada una terminada en *<XOR en hex>:
+      H,<HH:MM>,<crc>,<activas>     latido cada 5 s
+      L,<id>,<banderas>,<etiqueta>  una tecla del mapa
+      T,<texto>                     aviso breve en la linea inferior
+      A,<texto>                     alerta: despierta la pantalla y se queda
+      B,<contraste>                 contraste de la pantalla activa
 
   Librerias: U8g2 (de oliver). Wire, EEPROM y SoftwareSerial vienen con el
   nucleo AVR.
@@ -28,24 +42,54 @@
 #include "teclas.h"
 #include "graficos.h"
 #include "matriz.h"
+#include "enlace.h"
 #include "mascota.h"
 #include "pantalla.h"
 
 SoftwareSerial bt(cfg::PIN_BT_RX, cfg::PIN_BT_TX);
 Matriz   matriz;
+Mapa     mapa;
 Mascota  mascota;
 Pantalla pantalla;
+Receptor rxBt, rxUsb;
+
+// Todo lo que el teclado envia sale por los dos lados: el servidor escucha
+// por Bluetooth, y por USB se puede mirar (o enchufarlo por cable al Mac).
+Print *const SALIDAS[] = {&Serial, &bt};
 
 // ---------- Estado de la aplicacion ----------
 
-const uint8_t PANTALLA_ACTIVA   = 0;
-const uint8_t PANTALLA_ATENUADA = 1;
-const uint8_t PANTALLA_APAGADA  = 2;
+enum : uint8_t { PANTALLA_ACTIVA, PANTALLA_ATENUADA, PANTALLA_APAGADA };
+enum : uint8_t { VISTA_PRINCIPAL, VISTA_MAPA, VISTA_INFO };
+enum : uint8_t { LINEA_CONTADOR, LINEA_AVISO, LINEA_ALERTA };
+
+const uint8_t NINGUNA = 255;
 
 uint8_t  estadoPantalla = PANTALLA_ACTIVA;
-uint8_t  cuadroMostrado = 255;       // 255 = la mascota aun no se dibujo
+uint8_t  vista = VISTA_PRINCIPAL;
+uint8_t  vistaAntesInfo = VISTA_PRINCIPAL;
+uint8_t  lineaMostrada = LINEA_CONTADOR;
+uint8_t  cuadroMostrado = NINGUNA;   // la mascota aun no se dibujo
+uint32_t tActividad = 0;             // ultima tecla, aviso o alerta
+uint32_t tInfo = 0;                  // ultimo refresco de la vista info
+
 uint32_t pulsaciones = 0;            // total historico de teclas presionadas
 uint32_t pulsacionesGuardadas = 0;   // valor que hay en la EEPROM
+
+uint16_t mantenidas = 0;             // ya pasaron a "mantener" en esta pulsacion
+uint8_t  teclaProgreso = NINGUNA;    // la que llena la barra de progreso
+
+// Lo que cuenta el servidor
+bool     enlazado = false;
+bool     huboLatido = false;
+uint32_t tLatido = 0;                // ultima linea valida del servidor
+uint32_t tPedidoMapa = 0;
+char     hora[6] = "--:--";
+uint16_t activas = 0;                // teclas cuyo objetivo esta encendido
+char     aviso[LARGO_TEXTO + 1] = "";
+bool     hayAviso = false;
+uint32_t tAviso = 0;
+char     alerta[LARGO_TEXTO + 1] = "";
 
 // ---------- Contador persistente ----------
 // Se guarda al entrar en reposo y solo si cambio: como mucho una escritura
@@ -73,59 +117,353 @@ void guardarContador() {
   pulsacionesGuardadas = pulsaciones;
 }
 
-// ---------- Eventos hacia el host ----------
+// ---------- Hacia el servidor ----------
 
-void enviarIdentidad(Print &salida) {
-  salida.println(F("I," NOMBRE_DISPOSITIVO "," VERSION_FIRMWARE));
-}
-
-void enviarTecla(Print &salida, uint8_t id, bool presionada) {
-  char etiqueta[LARGO_ETIQUETA + 1];
-  leerEtiqueta(id, etiqueta);
-
-  salida.print(F("K,"));
+void imprimirId(Print &salida, uint8_t id) {
   if (id < 10) salida.print('0');
   salida.print(id);
-  salida.print(presionada ? F(",1,") : F(",0,"));
-  salida.println(etiqueta);
+}
+
+void imprimirHex2(Print &salida, uint8_t valor) {
+  if (valor < 0x10) salida.print('0');
+  salida.print(valor, HEX);
+}
+
+void enviarIdentidad() {
+  for (Print *s : SALIDAS) {
+    s->print(F("I," NOMBRE_DISPOSITIVO "," VERSION_FIRMWARE ","));
+    imprimirHex2(*s, mapa.crc());
+    s->println();
+  }
+}
+
+void enviarTecla(uint8_t id, bool presionada) {
+  for (Print *s : SALIDAS) {
+    s->print(F("K,"));
+    imprimirId(*s, id);
+    s->print(presionada ? F(",1,") : F(",0,"));
+    s->println(mapa.etiqueta(id));
+  }
+  pantalla.destellarEnlace(millis());
+}
+
+void enviarMantener(uint8_t id) {
+  for (Print *s : SALIDAS) {
+    s->print(F("M,"));
+    imprimirId(*s, id);
+    s->println();
+  }
+  pantalla.destellarEnlace(millis());
+}
+
+void pedirMapa(uint32_t ahora) {
+  tPedidoMapa = ahora;
+  for (Print *s : SALIDAS) s->println('?');
+}
+
+// ---------- Vistas ----------
+
+void dibujarLineaInferior() {
+  if (alerta[0]) {
+    lineaMostrada = LINEA_ALERTA;
+    pantalla.mostrarLinea(alerta, true);
+  } else if (hayAviso) {
+    lineaMostrada = LINEA_AVISO;
+    pantalla.mostrarLinea(aviso, false);
+  } else {
+    lineaMostrada = LINEA_CONTADOR;
+    pantalla.mostrarContador(pulsaciones);
+  }
+}
+
+// En el mapa, la tecla apretada se ve al reves de como esta.
+void dibujarCelda(uint8_t id) {
+  const bool inversa = ((activas ^ matriz.presionadas()) >> id) & 1;
+  pantalla.mostrarCelda(id, mapa.etiqueta(id), inversa);
+}
+
+void dibujarInfo(uint32_t ahora) {
+  char texto[17];
+  const uint32_t s = ahora / 1000;
+  tInfo = ahora;
+
+  pantalla.mostrarRenglon(0, " " NOMBRE_DISPOSITIVO "  v" VERSION_FIRMWARE, true);
+  snprintf_P(texto, sizeof(texto), PSTR("Teclas  %lu"), (unsigned long)pulsaciones);
+  pantalla.mostrarRenglon(2, texto, false);
+  snprintf_P(texto, sizeof(texto), PSTR("Encend. %luh %02um"),
+             (unsigned long)(s / 3600), (unsigned)((s / 60) % 60));
+  pantalla.mostrarRenglon(3, texto, false);
+  if (huboLatido) {
+    snprintf_P(texto, sizeof(texto), PSTR("Enlace  %s %lus"),
+               enlazado ? "ok" : "no", (unsigned long)((ahora - tLatido) / 1000));
+  } else {
+    strcpy_P(texto, PSTR("Enlace  nunca"));
+  }
+  pantalla.mostrarRenglon(4, texto, false);
+  snprintf_P(texto, sizeof(texto), PSTR("Hora    %s"), hora);
+  pantalla.mostrarRenglon(5, texto, false);
+  snprintf_P(texto, sizeof(texto), PSTR("Mapa    crc %02X"), mapa.crc());
+  pantalla.mostrarRenglon(6, texto, false);
+  snprintf_P(texto, sizeof(texto), PSTR("Errores %u"), rxBt.errores() + rxUsb.errores());
+  pantalla.mostrarRenglon(7, texto, false);
+}
+
+void irA(uint8_t nueva, uint32_t ahora) {
+  vista = nueva;
+  teclaProgreso = NINGUNA;
+  pantalla.limpiar();
+  switch (vista) {
+    case VISTA_PRINCIPAL:
+      pantalla.mostrarBarra();
+      pantalla.mostrarHora(hora);
+      pantalla.mostrarEnlace(enlazado);
+      dibujarLineaInferior();
+      cuadroMostrado = NINGUNA;   // el loop vuelve a pintar la mascota
+      break;
+    case VISTA_MAPA:
+      for (uint8_t id = 0; id < cfg::N_TECLAS; id++) dibujarCelda(id);
+      break;
+    case VISTA_INFO:
+      dibujarInfo(ahora);
+      break;
+  }
 }
 
 // ---------- Reposo de la pantalla ----------
 
-void despertarPantalla() {
+void despertarPantalla(uint32_t ahora) {
+  tActividad = ahora;
   if (estadoPantalla == PANTALLA_APAGADA) pantalla.apagar(false);
   if (estadoPantalla != PANTALLA_ACTIVA) pantalla.atenuar(false);
   estadoPantalla = PANTALLA_ACTIVA;
 }
 
 void gestionarReposo(uint32_t ahora) {
-  if (estadoPantalla == PANTALLA_ACTIVA && mascota.dormida()) {
-    pantalla.borrarTecla();
+  const uint32_t quieto = ahora - tActividad;
+  if (estadoPantalla == PANTALLA_ACTIVA && quieto >= cfg::T_DORMIR) {
+    if (vista == VISTA_PRINCIPAL) pantalla.borrarTecla();
+    else irA(VISTA_PRINCIPAL, ahora);
     pantalla.atenuar(true);
     guardarContador();
     estadoPantalla = PANTALLA_ATENUADA;
-  } else if (estadoPantalla == PANTALLA_ATENUADA && mascota.msSinTeclas(ahora) >= cfg::T_APAGAR) {
+  } else if (estadoPantalla == PANTALLA_ATENUADA && quieto >= cfg::T_APAGAR) {
     pantalla.apagar(true);
     estadoPantalla = PANTALLA_APAGADA;
   }
 }
 
+// ---------- Mensajes del servidor ----------
+
+// Corta el campo actual en la proxima coma. Devuelve el siguiente campo, o
+// nullptr si no hay mas.
+char *siguienteCampo(char *campo) {
+  char *coma = strchr(campo, ',');
+  if (!coma) return nullptr;
+  *coma = '\0';
+  return coma + 1;
+}
+
+// Numero en hexadecimal, sin el peso de strtoul. Corta en el primer caracter
+// que no sea un digito hex.
+uint16_t leerHex(const char *texto) {
+  uint16_t valor = 0;
+  for (;; texto++) {
+    const char c = *texto;
+    uint8_t digito;
+    if (c >= '0' && c <= '9')      digito = c - '0';
+    else if (c >= 'A' && c <= 'F') digito = c - 'A' + 10;
+    else if (c >= 'a' && c <= 'f') digito = c - 'a' + 10;
+    else return valor;
+    valor = (valor << 4) | digito;
+  }
+}
+
+// Texto para la linea inferior: solo ASCII imprimible, que es lo que traen
+// las fuentes de la OLED. El servidor ya quita las tildes.
+void copiarTexto(char *destino, const char *texto) {
+  uint8_t i = 0;
+  for (; i < LARGO_TEXTO && texto[i]; i++) {
+    destino[i] = (texto[i] >= ' ' && texto[i] <= '~') ? texto[i] : '?';
+  }
+  destino[i] = '\0';
+}
+
+void fijarActivas(uint16_t nuevas) {
+  const uint16_t cambiadas = nuevas ^ activas;
+  activas = nuevas;
+  if (vista != VISTA_MAPA) return;
+  for (uint8_t id = 0; id < cfg::N_TECLAS; id++) {
+    if ((cambiadas >> id) & 1) dibujarCelda(id);
+  }
+}
+
+// H,<HH:MM>,<crc>,<activas>
+void alLatido(char *hhmm, uint32_t ahora) {
+  char *crc = siguienteCampo(hhmm);
+  char *act = crc ? siguienteCampo(crc) : nullptr;
+  if (!act || strlen(hhmm) != 5) return;
+
+  if (strcmp(hhmm, hora) != 0) {
+    strcpy(hora, hhmm);
+    if (vista == VISTA_PRINCIPAL) pantalla.mostrarHora(hora);
+  }
+
+  // El mapa se guarda recien cuando coincide entero con el del servidor.
+  if (leerHex(crc) == mapa.crc()) {
+    mapa.guardar();
+  } else if (ahora - tPedidoMapa >= cfg::T_PEDIR_MAPA) {
+    pedirMapa(ahora);
+  }
+  fijarActivas(leerHex(act));
+}
+
+// L,<id>,<banderas>,<etiqueta>
+void alMapa(char *idTexto) {
+  char *banderas = siguienteCampo(idTexto);
+  char *etiqueta = banderas ? siguienteCampo(banderas) : nullptr;
+  if (!etiqueta) return;
+
+  const uint8_t id = atoi(idTexto);
+  mapa.fijar(id, atoi(banderas), etiqueta);
+  if (vista == VISTA_MAPA && id < cfg::N_TECLAS) dibujarCelda(id);
+}
+
+void alAviso(const char *texto, uint32_t ahora) {
+  copiarTexto(aviso, texto);
+  hayAviso = true;
+  tAviso = ahora;
+  despertarPantalla(ahora);
+  if (vista == VISTA_PRINCIPAL) dibujarLineaInferior();
+}
+
+void alAlerta(const char *texto, uint32_t ahora) {
+  copiarTexto(alerta, texto);
+  despertarPantalla(ahora);
+  if (vista != VISTA_PRINCIPAL) irA(VISTA_PRINCIPAL, ahora);
+  else dibujarLineaInferior();
+}
+
+void procesarLinea(char *linea, uint32_t ahora) {
+  tLatido = ahora;      // cualquier linea valida prueba que el enlace vive
+  huboLatido = true;
+  if (linea[1] != ',') return;
+
+  char *dato = linea + 2;
+  switch (linea[0]) {
+    case 'H': alLatido(dato, ahora); break;
+    case 'L': alMapa(dato); break;
+    case 'T': alAviso(dato, ahora); break;
+    case 'A': alAlerta(dato, ahora); break;
+    case 'B': pantalla.fijarContraste(constrain(atoi(dato), 0, 255)); break;
+  }
+}
+
+void atenderServidor(uint32_t ahora) {
+  while (bt.available()) {
+    char *linea = rxBt.alimentar(bt.read());
+    if (linea) procesarLinea(linea, ahora);
+  }
+  while (Serial.available()) {
+    char *linea = rxUsb.alimentar(Serial.read());
+    if (linea) procesarLinea(linea, ahora);
+  }
+}
+
+// Sin latidos el teclado no miente: la hora vuelve a "--:--" y el mapa deja
+// de marcar teclas activas, porque ya no sabe como estan.
+void revisarEnlace(uint32_t ahora) {
+  const bool vivo = huboLatido && (ahora - tLatido) < cfg::T_SIN_ENLACE;
+  if (vivo == enlazado) return;
+  enlazado = vivo;
+  if (!enlazado) {
+    strcpy_P(hora, PSTR("--:--"));
+    fijarActivas(0);
+  }
+  if (vista == VISTA_PRINCIPAL) {
+    pantalla.mostrarHora(hora);
+    pantalla.mostrarEnlace(enlazado);
+  }
+}
+
 // ---------- Teclas ----------
+
+// La ESC es del teclado: tocarla alterna entre la vista principal y el mapa,
+// mantenerla muestra los datos del equipo hasta soltarla.
+void alSoltarEsc(bool fueMantenida, uint32_t ahora) {
+  if (fueMantenida) irA(vistaAntesInfo, ahora);
+  else irA(vista == VISTA_PRINCIPAL ? VISTA_MAPA : VISTA_PRINCIPAL, ahora);
+}
 
 void alCambiarTecla(uint8_t id, bool presionada) {
   const uint32_t ahora = millis();
+  const uint16_t mascara = (uint16_t)1 << id;
+  const bool esEsc = (id == cfg::TECLA_ESC);
+  const bool fueMantenida = mantenidas & mascara;
 
-  despertarPantalla();
+  despertarPantalla(ahora);
   if (presionada) {
     pulsaciones++;
     mascota.alPresionarTecla(ahora);
-    pantalla.mostrarContador(pulsaciones);
+    alerta[0] = '\0';     // una tecla da por vista la alerta y el aviso viejo
+    hayAviso = false;
+  } else {
+    mantenidas &= ~mascara;
   }
-  pantalla.mostrarTecla(id, presionada);
-  pantalla.destellarEnlace(ahora);
+  if (!esEsc) enviarTecla(id, presionada);
 
-  enviarTecla(Serial, id, presionada);
-  enviarTecla(bt, id, presionada);
+  if (esEsc && !presionada) {
+    alSoltarEsc(fueMantenida, ahora);
+    return;
+  }
+
+  switch (vista) {
+    case VISTA_PRINCIPAL: {
+      // Con accion al mantener, la caja espera vacia mientras corre la barra.
+      const bool conBarra = presionada && mapa.mantiene(id);
+      if (presionada || teclaProgreso == id) {
+        teclaProgreso = NINGUNA;
+        pantalla.mostrarProgreso(0);
+      }
+      if (conBarra) teclaProgreso = id;
+      pantalla.mostrarTecla(mapa.etiqueta(id), presionada && !conBarra);
+      if (presionada) dibujarLineaInferior();
+      break;
+    }
+    case VISTA_MAPA:
+      dibujarCelda(id);
+      break;
+  }
+}
+
+void alMantener(uint8_t id, uint32_t ahora) {
+  if (teclaProgreso == id) {
+    teclaProgreso = NINGUNA;
+    pantalla.mostrarProgreso(0);
+  }
+  if (id == cfg::TECLA_ESC) {
+    vistaAntesInfo = vista;
+    irA(VISTA_INFO, ahora);
+    return;
+  }
+  enviarMantener(id);
+  if (vista == VISTA_PRINCIPAL && mapa.mantiene(id)) pantalla.mostrarTecla(mapa.etiqueta(id), true);
+}
+
+// Detecta las teclas que cruzan T_MANTENER y avanza la barra de progreso.
+void revisarMantener(uint32_t ahora) {
+  const uint16_t pendientes = matriz.presionadas() & ~mantenidas;
+  for (uint8_t id = 0; pendientes >> id; id++) {
+    const uint16_t mascara = (uint16_t)1 << id;
+    if (!(pendientes & mascara) || !(mapa.mantiene(id) || mapa.repite(id))) continue;
+    if (matriz.msSinCambio(id, ahora) < cfg::T_MANTENER) continue;
+    mantenidas |= mascara;
+    alMantener(id, ahora);
+  }
+
+  if (teclaProgreso != NINGUNA) {
+    const uint32_t t = matriz.msSinCambio(teclaProgreso, ahora);
+    pantalla.mostrarProgreso(t * 64 / cfg::T_MANTENER);
+  }
 }
 
 // ---------- Programa ----------
@@ -136,27 +474,42 @@ void setup() {
 
   matriz.iniciar();
   cargarContador();
+  mapa.cargar();
 
   pantalla.iniciar();
   pantalla.mostrarPresentacion();
   delay(cfg::T_PRESENTACION);
-  pantalla.mostrarPrincipal(pulsaciones);
 
-  mascota.iniciar(millis());
+  const uint32_t ahora = millis();
+  tActividad = ahora;
+  tPedidoMapa = ahora - cfg::T_PEDIR_MAPA;   // el primer pedido no espera
+  mascota.iniciar(ahora);
+  irA(VISTA_PRINCIPAL, ahora);
 
-  enviarIdentidad(Serial);
-  enviarIdentidad(bt);
+  enviarIdentidad();
 }
 
 void loop() {
   matriz.actualizar(millis(), alCambiarTecla);
 
   const uint32_t ahora = millis();
+  revisarMantener(ahora);
+  atenderServidor(ahora);
+  revisarEnlace(ahora);
+
+  if (hayAviso && (ahora - tAviso) >= cfg::T_AVISO) {
+    hayAviso = false;
+    if (vista == VISTA_PRINCIPAL && lineaMostrada == LINEA_AVISO) dibujarLineaInferior();
+  }
+
   mascota.actualizar(ahora);
-  if (mascota.cuadro() != cuadroMostrado && estadoPantalla != PANTALLA_APAGADA) {
+  if (vista == VISTA_PRINCIPAL && mascota.cuadro() != cuadroMostrado &&
+      estadoPantalla != PANTALLA_APAGADA) {
     cuadroMostrado = mascota.cuadro();
     pantalla.mostrarMascota(cuadroMostrado);
   }
+
+  if (vista == VISTA_INFO && (ahora - tInfo) >= cfg::T_INFO) dibujarInfo(ahora);
 
   gestionarReposo(ahora);
   pantalla.actualizar(ahora);

@@ -19,6 +19,7 @@
       I,<nombre>,<version>,<crc>    al arrancar
       K,<id>,<1|0>,<etiqueta>       tecla presionada (1) o soltada (0)
       M,<id>                        tecla mantenida (solo si tiene accion)
+      S,<pulsaciones>,<errores>     estadisticas, cada minuto
       ?                             el mapa no coincide: pide que lo reenvie
   id = fila * 4 + columna, de 00 a 15. La tecla 00 (ESC) no se envia.
 
@@ -28,6 +29,8 @@
       T,<texto>                     aviso breve en la linea inferior
       A,<texto>                     alerta: despierta la pantalla y se queda
       B,<contraste>                 contraste de la pantalla activa
+      N,<nombre>                    modo de teclas, en la barra (8 letras)
+      C,<segundos>,<texto>          cuenta regresiva en la linea inferior
 
   Librerias: U8g2 (de oliver). Wire, EEPROM y SoftwareSerial vienen con el
   nucleo AVR.
@@ -61,7 +64,7 @@ Print *const SALIDAS[] = {&Serial, &bt};
 
 enum : uint8_t { PANTALLA_ACTIVA, PANTALLA_ATENUADA, PANTALLA_APAGADA };
 enum : uint8_t { VISTA_PRINCIPAL, VISTA_MAPA, VISTA_INFO };
-enum : uint8_t { LINEA_CONTADOR, LINEA_AVISO, LINEA_ALERTA };
+enum : uint8_t { LINEA_CONTADOR, LINEA_CUENTA, LINEA_AVISO, LINEA_ALERTA };
 
 const uint8_t NINGUNA = 255;
 
@@ -72,6 +75,7 @@ uint8_t  lineaMostrada = LINEA_CONTADOR;
 uint8_t  cuadroMostrado = NINGUNA;   // la mascota aun no se dibujo
 uint32_t tActividad = 0;             // ultima tecla, aviso o alerta
 uint32_t tInfo = 0;                  // ultimo refresco de la vista info
+uint32_t tEstadisticas = 0;          // ultimo S enviado
 
 uint32_t pulsaciones = 0;            // total historico de teclas presionadas
 uint32_t pulsacionesGuardadas = 0;   // valor que hay en la EEPROM
@@ -90,6 +94,13 @@ char     aviso[LARGO_TEXTO + 1] = "";
 bool     hayAviso = false;
 uint32_t tAviso = 0;
 char     alerta[LARGO_TEXTO + 1] = "";
+char     modo[9] = NOMBRE_DISPOSITIVO;   // lo que va en la barra
+// Cuenta regresiva: la lleva el teclado con su propio reloj, asi el
+// servidor manda una sola linea y no una por segundo.
+bool     hayCuenta = false;
+uint32_t tFinCuenta = 0;
+uint32_t segundosDibujados = 0;
+char     textoCuenta[5] = "";
 
 // ---------- Contador persistente ----------
 // Se guarda al entrar en reposo y solo si cambio: como mucho una escritura
@@ -156,12 +167,53 @@ void enviarMantener(uint8_t id) {
   pantalla.destellarEnlace(millis());
 }
 
+void enviarEstadisticas(uint32_t ahora) {
+  tEstadisticas = ahora;
+  for (Print *s : SALIDAS) {
+    s->print(F("S,"));
+    s->print(pulsaciones);
+    s->print(',');
+    s->println(rxBt.errores() + rxUsb.errores());
+  }
+}
+
 void pedirMapa(uint32_t ahora) {
   tPedidoMapa = ahora;
   for (Print *s : SALIDAS) s->println('?');
 }
 
 // ---------- Vistas ----------
+
+uint32_t segundosCuenta(uint32_t ahora) {
+  const int32_t ms = (int32_t)(tFinCuenta - ahora);
+  return ms > 0 ? (ms + 999) / 1000 : 0;
+}
+
+// "PC 12:34", o "PC 1:00:00" desde una hora.
+void dibujarCuenta(uint32_t ahora) {
+  const uint32_t s = segundosCuenta(ahora);
+  char texto[LARGO_TEXTO + 1];
+  if (s >= 3600) {
+    snprintf_P(texto, sizeof(texto), PSTR("%s %u:%02u:%02u"), textoCuenta,
+               (unsigned)(s / 3600), (unsigned)((s / 60) % 60), (unsigned)(s % 60));
+  } else {
+    snprintf_P(texto, sizeof(texto), PSTR("%s %u:%02u"), textoCuenta,
+               (unsigned)(s / 60), (unsigned)(s % 60));
+  }
+  segundosDibujados = s;
+  pantalla.mostrarLinea(texto, false);
+}
+
+void dibujarLineaInferior();
+
+void revisarCuenta(uint32_t ahora) {
+  if (!hayCuenta) return;
+  const uint32_t s = segundosCuenta(ahora);
+  if (s == 0) hayCuenta = false;
+  if (vista != VISTA_PRINCIPAL) return;
+  if (!hayCuenta && lineaMostrada == LINEA_CUENTA) dibujarLineaInferior();
+  else if (hayCuenta && lineaMostrada == LINEA_CUENTA && s != segundosDibujados) dibujarCuenta(ahora);
+}
 
 void dibujarLineaInferior() {
   if (alerta[0]) {
@@ -170,6 +222,9 @@ void dibujarLineaInferior() {
   } else if (hayAviso) {
     lineaMostrada = LINEA_AVISO;
     pantalla.mostrarLinea(aviso, false);
+  } else if (hayCuenta) {
+    lineaMostrada = LINEA_CUENTA;
+    dibujarCuenta(millis());
   } else {
     lineaMostrada = LINEA_CONTADOR;
     pantalla.mostrarContador(pulsaciones);
@@ -214,7 +269,7 @@ void irA(uint8_t nueva, uint32_t ahora) {
   pantalla.limpiar();
   switch (vista) {
     case VISTA_PRINCIPAL:
-      pantalla.mostrarBarra();
+      pantalla.mostrarBarra(modo);
       pantalla.mostrarHora(hora);
       pantalla.mostrarEnlace(enlazado);
       dibujarLineaInferior();
@@ -276,6 +331,13 @@ uint16_t leerHex(const char *texto) {
     else return valor;
     valor = (valor << 4) | digito;
   }
+}
+
+// Numero decimal sin signo, sin el peso de strtol (medio KB de flash).
+uint32_t leerDecimal(const char *texto) {
+  uint32_t valor = 0;
+  for (; *texto >= '0' && *texto <= '9'; texto++) valor = valor * 10 + (*texto - '0');
+  return valor;
 }
 
 // Texto para la linea inferior: solo ASCII imprimible, que es lo que traen
@@ -343,6 +405,29 @@ void alAlerta(const char *texto, uint32_t ahora) {
   else dibujarLineaInferior();
 }
 
+void alModo(const char *nombre) {
+  uint8_t i = 0;
+  for (; i < sizeof(modo) - 1 && nombre[i]; i++) {
+    modo[i] = (nombre[i] >= ' ' && nombre[i] <= '~') ? nombre[i] : '?';
+  }
+  modo[i] = '\0';
+  if (vista == VISTA_PRINCIPAL) pantalla.mostrarNombre(modo);
+}
+
+// C,<segundos>,<texto>. Cero la cancela.
+void alCuenta(char *segundos, uint32_t ahora) {
+  char *texto = siguienteCampo(segundos);
+  const uint32_t s = leerDecimal(segundos);
+  hayCuenta = s > 0;
+  if (hayCuenta) {
+    tFinCuenta = ahora + s * 1000UL;
+    strncpy(textoCuenta, texto ? texto : "", sizeof(textoCuenta) - 1);
+    textoCuenta[sizeof(textoCuenta) - 1] = '\0';
+    despertarPantalla(ahora);
+  }
+  if (vista == VISTA_PRINCIPAL) dibujarLineaInferior();
+}
+
 void procesarLinea(char *linea, uint32_t ahora) {
   tLatido = ahora;      // cualquier linea valida prueba que el enlace vive
   huboLatido = true;
@@ -355,6 +440,8 @@ void procesarLinea(char *linea, uint32_t ahora) {
     case 'T': alAviso(dato, ahora); break;
     case 'A': alAlerta(dato, ahora); break;
     case 'B': pantalla.fijarContraste(constrain(atoi(dato), 0, 255)); break;
+    case 'N': alModo(dato); break;
+    case 'C': alCuenta(dato, ahora); break;
   }
 }
 
@@ -377,11 +464,15 @@ void revisarEnlace(uint32_t ahora) {
   enlazado = vivo;
   if (!enlazado) {
     strcpy_P(hora, PSTR("--:--"));
+    strcpy_P(modo, PSTR(NOMBRE_DISPOSITIVO));
     fijarActivas(0);
+    hayCuenta = false;
   }
   if (vista == VISTA_PRINCIPAL) {
+    pantalla.mostrarNombre(modo);
     pantalla.mostrarHora(hora);
     pantalla.mostrarEnlace(enlazado);
+    if (!enlazado) dibujarLineaInferior();
   }
 }
 
@@ -487,6 +578,7 @@ void setup() {
   irA(VISTA_PRINCIPAL, ahora);
 
   enviarIdentidad();
+  enviarEstadisticas(ahora);
 }
 
 void loop() {
@@ -496,6 +588,9 @@ void loop() {
   revisarMantener(ahora);
   atenderServidor(ahora);
   revisarEnlace(ahora);
+
+  revisarCuenta(ahora);
+  if ((ahora - tEstadisticas) >= cfg::T_ESTADISTICAS) enviarEstadisticas(ahora);
 
   if (hayAviso && (ahora - tAviso) >= cfg::T_AVISO) {
     hayAviso = false;

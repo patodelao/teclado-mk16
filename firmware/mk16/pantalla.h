@@ -53,9 +53,9 @@ public:
   // ---------- Vista principal ----------
 
   // Fondo de la barra con el nombre. La hora y el enlace van encima.
-  void mostrarBarra() {
+  void mostrarBarra(const char *nombre) {
     char texto[17];
-    rellenar(texto, NOMBRE_DISPOSITIVO, 16, 1);
+    rellenar(texto, nombre, 16, 1);
     oled_.setFont(FUENTE_CHICA);
     oled_.setInverseFont(1);
     oled_.drawString(0, 0, texto);
@@ -63,6 +63,18 @@ public:
     barraVisible_ = true;
     destello_ = false;
     dibujarIconoEnlace(false);
+  }
+
+  // Solo el nombre (columnas 0-8), sin tocar la hora ni el enlace. Es el
+  // modo de teclas que manda el servidor, o el nombre del equipo sin enlace.
+  void mostrarNombre(const char *nombre) {
+    if (!barraVisible_) return;
+    char texto[HORA_COL + 1];
+    rellenar(texto, nombre, HORA_COL, 1);
+    oled_.setFont(FUENTE_CHICA);
+    oled_.setInverseFont(1);
+    oled_.drawString(0, 0, texto);
+    oled_.setInverseFont(0);
   }
 
   void mostrarHora(const char *hhmm) {

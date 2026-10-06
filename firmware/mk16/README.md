@@ -11,10 +11,14 @@ encendido y el resultado de cada acción. El lado del servidor está en el repo
 
 ## Qué hace
 
-- **Pantalla principal:** barra con el nombre, la **hora del servidor** y el
-  estado del enlace (cruz si no hay servidor). Abajo, la última tecla en grande,
+- **Pantalla principal:** barra con el **modo de teclas** que manda el servidor
+  (*Casa*, *Media*; sin servidor, el nombre del equipo), la **hora del
+  servidor** y el estado del enlace (cruz si no hay servidor). Abajo, la última tecla en grande,
   la mascota y una línea que muestra el contador histórico o, por 3 s, el
   **resultado de la última acción** que manda el servidor (*Pieza ON*).
+- **Cuenta regresiva** (v2.1): el servidor manda los segundos una vez y el
+  teclado cuenta con su propio reloj en la línea inferior (*PC 0:19*). La usa
+  el apagado del PC.
 - **Mantener:** las teclas con acción al mantener muestran una barra de
   progreso bajo la caja; a los 0,6 s se dispara y la caja se llena.
 - **ESC es del teclado** y no se envía. Tocarla alterna con el **mapa**: la
@@ -46,6 +50,7 @@ Del teclado al servidor:
 | `I,<nombre>,<versión>,<crc>` | Al arrancar, con el crc del mapa que tiene |
 | `K,<id>,<1 o 0>,<etiqueta>` | Tecla presionada (1) o soltada (0) |
 | `M,<id>` | Tecla mantenida 0,6 s (solo si el mapa le da acción al mantener o repetir) |
+| `S,<pulsaciones>,<errores>` | Estadísticas: al arrancar y cada minuto (HA las muestra como sensores) |
 | `?` | El crc del mapa no coincide con el del servidor: que lo reenvíe |
 
 Del servidor al teclado, cada línea terminada en `*` y el XOR de sus bytes en
@@ -58,6 +63,8 @@ hexadecimal (como NMEA). Las que no cierran se descartan:
 | `T,<texto>` | Aviso breve (10 caracteres) en la línea inferior |
 | `A,<texto>` | Alerta: despierta la pantalla y se queda hasta la próxima tecla |
 | `B,<contraste>` | Contraste de la pantalla activa, 0 a 255 |
+| `N,<nombre>` | Modo de teclas, para la barra (hasta 8 caracteres) |
+| `C,<segundos>,<texto>` | Cuenta regresiva en la línea inferior; `C,0,` la corta |
 
 `id` va de `00` a `15` y vale `fila × 4 + columna`, contando desde la esquina
 superior izquierda. Ejemplo: `K,05,1,PEL`. Sin latidos durante 15 s el
@@ -113,9 +120,10 @@ arduino-cli compile -b arduino:avr:uno mk16
 arduino-cli upload -p COM5 -b arduino:avr:uno mk16
 ```
 
-Ocupa 27,0 KB de 31,5 KB de flash y 1093 B de 2048 B de RAM: la RAM es el
-límite que importa. Las cadenas fijas van con `F()` / `PSTR()` y la OLED se
-maneja sin framebuffer por eso.
+La v2.1.0 ocupa 28,2 KB de 31,5 KB de flash y 1119 B de 2048 B de RAM. Los
+dos límites ya importan: las cadenas fijas van con `F()` / `PSTR()`, la OLED se
+maneja sin framebuffer, y los números se leen con parsers propios (`leerHex`,
+`leerDecimal`) porque `strtoul` y `strtol` pesaban medio KB cada uno.
 
 ## Conexionado
 

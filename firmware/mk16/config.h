@@ -4,7 +4,7 @@
 #include <Arduino.h>
 
 #define NOMBRE_DISPOSITIVO "MK-16"   // maximo 8 caracteres
-#define VERSION_FIRMWARE   "2.0.0"
+#define VERSION_FIRMWARE   "2.1.0"
 
 namespace cfg {
 
@@ -48,6 +48,7 @@ const uint16_t T_MANTENER      = 600;      // tecla apretada: pasa a "mantener"
 const uint16_t T_AVISO         = 3000;     // mensaje breve del servidor
 const uint16_t T_INFO          = 1000;     // refresco de la pantalla de datos
 const uint16_t T_PEDIR_MAPA    = 5000;     // espera minima entre pedidos de mapa
+const uint32_t T_ESTADISTICAS  = 60000UL;  // pulsaciones y errores al servidor
 const uint32_t T_SIN_ENLACE    = 15000UL;  // sin latidos: "sin servidor"
 const uint32_t T_DORMIR        = 30000UL;  // sin actividad: atenua y duerme
 const uint32_t T_APAGAR        = 300000UL; // sin actividad: apaga la pantalla

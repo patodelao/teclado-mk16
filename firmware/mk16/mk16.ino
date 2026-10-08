@@ -11,6 +11,7 @@
       teclas.h     mapa de teclas: etiquetas y banderas, en EEPROM
       matriz.h     escaneo y antirrebote
       enlace.h     lineas del servidor con checksum
+      infrarrojo.h receptor y LED IR (IRremote, Samsung y NEC)
       mascota.h    comportamiento de la mascota
       pantalla.h   interfaz de la OLED
       graficos.h   mascota e iconos (generado desde graficos/)
@@ -19,9 +20,13 @@
       I,<nombre>,<version>,<crc>    al arrancar
       K,<id>,<1|0>,<etiqueta>       tecla presionada (1) o soltada (0)
       M,<id>                        tecla mantenida (solo si tiene accion)
+      F,<id>                        ESC + otra tecla mantenidas 1 s (combinacion)
+      X,<S|N>,<direccion>,<comando> codigo infrarrojo recibido (hex)
       S,<pulsaciones>,<errores>     estadisticas, cada minuto
       ?                             el mapa no coincide: pide que lo reenvie
-  id = fila * 4 + columna, de 00 a 15. La tecla 00 (ESC) no se envia.
+  id = fila * 4 + columna, de 00 a 15. La tecla 00 (ESC) no se envia: es del
+  teclado, y con ella apretada las demas forman combinaciones (F) en vez de
+  mandarse como teclas.
 
   Del servidor al teclado, cada una terminada en *<XOR en hex>:
       H,<HH:MM>,<crc>,<activas>     latido cada 5 s
@@ -31,9 +36,11 @@
       B,<contraste>                 contraste de la pantalla activa
       N,<nombre>                    modo de teclas, en la barra (8 letras)
       C,<segundos>,<texto>          cuenta regresiva en la linea inferior
+      P,                            "estas ahi?": el teclado contesta con S
+      R,<S|N>,<direccion>,<comando>,<repeticiones>   emitir un codigo infrarrojo
 
-  Librerias: U8g2 (de oliver). Wire, EEPROM y SoftwareSerial vienen con el
-  nucleo AVR.
+  Librerias: U8g2 (de oliver) e IRremote (Armin Joachimsmeyer, 4.x). Wire,
+  EEPROM y SoftwareSerial vienen con el nucleo AVR.
 */
 
 #include <Wire.h>
@@ -46,6 +53,7 @@
 #include "graficos.h"
 #include "matriz.h"
 #include "enlace.h"
+#include "infrarrojo.h"
 #include "mascota.h"
 #include "pantalla.h"
 
@@ -82,6 +90,10 @@ uint32_t pulsacionesGuardadas = 0;   // valor que hay en la EEPROM
 
 uint16_t mantenidas = 0;             // ya pasaron a "mantener" en esta pulsacion
 uint8_t  teclaProgreso = NINGUNA;    // la que llena la barra de progreso
+uint16_t duracionProgreso = cfg::T_MANTENER;   // lo que tarda en llenarse
+uint16_t enCombinacion = 0;          // apretadas con ESC: no se envian como teclas
+uint16_t combinadas = 0;             // combinaciones ya enviadas en esta pulsacion
+bool     escModificadora = false;    // en esta pulsacion, ESC armo una combinacion
 
 // Lo que cuenta el servidor
 bool     enlazado = false;
@@ -175,6 +187,30 @@ void enviarEstadisticas(uint32_t ahora) {
     s->print(',');
     s->println(rxBt.errores() + rxUsb.errores());
   }
+}
+
+void enviarCombinacion(uint8_t id) {
+  for (Print *s : SALIDAS) {
+    s->print(F("F,"));
+    imprimirId(*s, id);
+    s->println();
+  }
+  pantalla.destellarEnlace(millis());
+}
+
+void enviarInfrarrojo(char protocolo, uint16_t direccion, uint16_t comando) {
+  for (Print *s : SALIDAS) {
+    s->print(F("X,"));
+    s->print(protocolo);
+    s->print(',');
+    imprimirHex2(*s, direccion >> 8);
+    imprimirHex2(*s, direccion & 0xFF);
+    s->print(',');
+    if (comando > 0xFF) imprimirHex2(*s, comando >> 8);
+    imprimirHex2(*s, comando & 0xFF);
+    s->println();
+  }
+  pantalla.destellarEnlace(millis());
 }
 
 void pedirMapa(uint32_t ahora) {
@@ -428,6 +464,36 @@ void alCuenta(char *segundos, uint32_t ahora) {
   if (vista == VISTA_PRINCIPAL) dibujarLineaInferior();
 }
 
+// R,<S|N>,<direccion>,<comando>,<repeticiones>. El receptor se para mientras
+// tanto: si no, se escucha a si mismo rebotando en la pared.
+void alEmitir(char *protocolo) {
+  char *direccion = siguienteCampo(protocolo);
+  char *comando = direccion ? siguienteCampo(direccion) : nullptr;
+  char *repeticiones = comando ? siguienteCampo(comando) : nullptr;
+  if (!comando) return;
+
+  const uint16_t d = leerHex(direccion), c = leerHex(comando);
+  const int8_t r = repeticiones ? constrain(atoi(repeticiones), 0, 5) : 0;
+  IrReceiver.stop();
+  if (protocolo[0] == 'S') IrSender.sendSamsung(d, c, r);
+  else if (protocolo[0] == 'N') IrSender.sendNEC(d, c, r);
+  IrReceiver.start();
+  pantalla.destellarEnlace(millis());
+}
+
+// Un codigo que llego al receptor. Las repeticiones (tecla del control
+// mantenida) no se mandan: serian nueve lineas por segundo por un enlace que
+// ya pierde alguna.
+void atenderInfrarrojo() {
+  if (!IrReceiver.decode()) return;
+  const IRData &datos = IrReceiver.decodedIRData;
+  const char letra = letraProtocolo(datos.protocol);
+  if (letra && !(datos.flags & IRDATA_FLAGS_IS_REPEAT)) {
+    enviarInfrarrojo(letra, datos.address, datos.command);
+  }
+  IrReceiver.resume();
+}
+
 void procesarLinea(char *linea, uint32_t ahora) {
   tLatido = ahora;      // cualquier linea valida prueba que el enlace vive
   huboLatido = true;
@@ -442,6 +508,8 @@ void procesarLinea(char *linea, uint32_t ahora) {
     case 'B': pantalla.fijarContraste(constrain(atoi(dato), 0, 255)); break;
     case 'N': alModo(dato); break;
     case 'C': alCuenta(dato, ahora); break;
+    case 'P': enviarEstadisticas(ahora); break;
+    case 'R': alEmitir(dato); break;
   }
 }
 
@@ -479,10 +547,59 @@ void revisarEnlace(uint32_t ahora) {
 // ---------- Teclas ----------
 
 // La ESC es del teclado: tocarla alterna entre la vista principal y el mapa,
-// mantenerla muestra los datos del equipo hasta soltarla.
+// mantenerla muestra los datos del equipo hasta soltarla. Si en el medio se
+// apreto otra tecla, fue una combinacion y al soltarla no pasa nada mas.
 void alSoltarEsc(bool fueMantenida, uint32_t ahora) {
+  if (escModificadora) {
+    escModificadora = false;
+    return;
+  }
   if (fueMantenida) irA(vistaAntesInfo, ahora);
   else irA(vista == VISTA_PRINCIPAL ? VISTA_MAPA : VISTA_PRINCIPAL, ahora);
+}
+
+// Una tecla apretada con la ESC abajo: no se envia como tecla (en Casa, Bloq
+// Num bajaria la ampolleta). La barra muestra el segundo que hay que
+// sostener las dos; al cumplirlo, revisarMantener() manda F,<id>.
+void alCombinacion(uint8_t id, bool presionada, uint32_t ahora) {
+  const uint16_t mascara = (uint16_t)1 << id;
+  if (!presionada) {
+    enCombinacion &= ~mascara;
+    combinadas &= ~mascara;
+    if (teclaProgreso == id) {
+      teclaProgreso = NINGUNA;
+      pantalla.mostrarProgreso(0);
+    }
+    return;
+  }
+  enCombinacion |= mascara;
+  escModificadora = true;
+  mostrarCombinacion(id, ahora);
+}
+
+void mostrarCombinacion(uint8_t id, uint32_t ahora) {
+  if (vista != VISTA_PRINCIPAL) irA(VISTA_PRINCIPAL, ahora);   // la barra va ahi
+  pantalla.mostrarProgreso(0);
+  pantalla.mostrarTecla(mapa.etiqueta(cfg::TECLA_ESC), false);
+  teclaProgreso = id;
+  duracionProgreso = cfg::T_COMBINACION;
+  dibujarLineaInferior();
+}
+
+// La ESC llego DESPUES que otra tecla: esa tecla pasa a la combinacion. Ya se
+// mando como tecla, asi que se le manda tambien el "soltada": el servidor
+// corta cualquier repeticion (en Casa, Bloq Num repite el brillo) y su suelta
+// de verdad ya no se envia. Lo que haya hecho al presionarse, queda hecho.
+void sumarACombinacion(uint16_t teclas, uint32_t ahora) {
+  escModificadora = true;
+  for (uint8_t id = 1; teclas >> id; id++) {
+    const uint16_t mascara = (uint16_t)1 << id;
+    if (!(teclas & mascara)) continue;
+    enviarTecla(id, false);
+    enCombinacion |= mascara;
+    mantenidas &= ~mascara;
+    mostrarCombinacion(id, ahora);
+  }
 }
 
 void alCambiarTecla(uint8_t id, bool presionada) {
@@ -490,6 +607,9 @@ void alCambiarTecla(uint8_t id, bool presionada) {
   const uint16_t mascara = (uint16_t)1 << id;
   const bool esEsc = (id == cfg::TECLA_ESC);
   const bool fueMantenida = mantenidas & mascara;
+  // Presionada con la ESC abajo, o soltada despues de haberlo sido.
+  const bool esCombinacion = !esEsc &&
+      (presionada ? (matriz.presionadas() >> cfg::TECLA_ESC) & 1 : (enCombinacion & mascara));
 
   despertarPantalla(ahora);
   if (presionada) {
@@ -499,6 +619,18 @@ void alCambiarTecla(uint8_t id, bool presionada) {
     hayAviso = false;
   } else {
     mantenidas &= ~mascara;
+  }
+  if (esCombinacion) {
+    alCombinacion(id, presionada, ahora);
+    return;
+  }
+  if (esEsc && presionada) {
+    escModificadora = false;
+    const uint16_t otras = matriz.presionadas() & ~mascara & ~enCombinacion;
+    if (otras) {
+      sumarACombinacion(otras, ahora);
+      return;
+    }
   }
   if (!esEsc) enviarTecla(id, presionada);
 
@@ -515,7 +647,10 @@ void alCambiarTecla(uint8_t id, bool presionada) {
         teclaProgreso = NINGUNA;
         pantalla.mostrarProgreso(0);
       }
-      if (conBarra) teclaProgreso = id;
+      if (conBarra) {
+        teclaProgreso = id;
+        duracionProgreso = cfg::T_MANTENER;
+      }
       pantalla.mostrarTecla(mapa.etiqueta(id), presionada && !conBarra);
       if (presionada) dibujarLineaInferior();
       break;
@@ -532,6 +667,7 @@ void alMantener(uint8_t id, uint32_t ahora) {
     pantalla.mostrarProgreso(0);
   }
   if (id == cfg::TECLA_ESC) {
+    if (escModificadora) return;     // armando una combinacion: nada de datos
     vistaAntesInfo = vista;
     irA(VISTA_INFO, ahora);
     return;
@@ -540,9 +676,16 @@ void alMantener(uint8_t id, uint32_t ahora) {
   if (vista == VISTA_PRINCIPAL && mapa.mantiene(id)) pantalla.mostrarTecla(mapa.etiqueta(id), true);
 }
 
-// Detecta las teclas que cruzan T_MANTENER y avanza la barra de progreso.
+// Cuanto llevan apretadas a la vez la ESC y la tecla id.
+uint32_t msJuntas(uint8_t id, uint32_t ahora) {
+  return min(matriz.msSinCambio(id, ahora), matriz.msSinCambio(cfg::TECLA_ESC, ahora));
+}
+
+// Detecta las teclas que cruzan T_MANTENER, las combinaciones que cruzan
+// T_COMBINACION, y avanza la barra de progreso.
 void revisarMantener(uint32_t ahora) {
-  const uint16_t pendientes = matriz.presionadas() & ~mantenidas;
+  const uint16_t presionadas = matriz.presionadas();
+  const uint16_t pendientes = presionadas & ~mantenidas & ~enCombinacion;
   for (uint8_t id = 0; pendientes >> id; id++) {
     const uint16_t mascara = (uint16_t)1 << id;
     if (!(pendientes & mascara) || !(mapa.mantiene(id) || mapa.repite(id))) continue;
@@ -551,9 +694,27 @@ void revisarMantener(uint32_t ahora) {
     alMantener(id, ahora);
   }
 
+  // La combinacion vale si la ESC sigue abajo: soltarla antes la cancela.
+  // Cuenta desde que estan las DOS apretadas, la que haya llegado ultima.
+  const uint16_t combinaciones = presionadas & enCombinacion & ~combinadas;
+  if (combinaciones && ((presionadas >> cfg::TECLA_ESC) & 1)) {
+    for (uint8_t id = 1; combinaciones >> id; id++) {
+      const uint16_t mascara = (uint16_t)1 << id;
+      if (!(combinaciones & mascara) || msJuntas(id, ahora) < cfg::T_COMBINACION) continue;
+      combinadas |= mascara;
+      if (teclaProgreso == id) {
+        teclaProgreso = NINGUNA;
+        pantalla.mostrarProgreso(0);
+      }
+      enviarCombinacion(id);
+      if (vista == VISTA_PRINCIPAL) pantalla.mostrarTecla(mapa.etiqueta(cfg::TECLA_ESC), true);
+    }
+  }
+
   if (teclaProgreso != NINGUNA) {
-    const uint32_t t = matriz.msSinCambio(teclaProgreso, ahora);
-    pantalla.mostrarProgreso(t * 64 / cfg::T_MANTENER);
+    const uint32_t t = ((enCombinacion >> teclaProgreso) & 1)
+        ? msJuntas(teclaProgreso, ahora) : matriz.msSinCambio(teclaProgreso, ahora);
+    pantalla.mostrarProgreso(t * 64 / duracionProgreso);
   }
 }
 
@@ -566,6 +727,8 @@ void setup() {
   matriz.iniciar();
   cargarContador();
   mapa.cargar();
+  IrReceiver.begin(cfg::PIN_IR_RX);
+  IrSender.begin();
 
   pantalla.iniciar();
   pantalla.mostrarPresentacion();
@@ -587,6 +750,7 @@ void loop() {
   const uint32_t ahora = millis();
   revisarMantener(ahora);
   atenderServidor(ahora);
+  atenderInfrarrojo();
   revisarEnlace(ahora);
 
   revisarCuenta(ahora);

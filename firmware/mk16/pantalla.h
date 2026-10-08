@@ -6,7 +6,7 @@
 //
 // Vista principal:
 //   fila 0      barra en video inverso: nombre, hora del servidor y enlace
-//   filas 2-4   caja de la ultima tecla (columnas 0-7), llena mientras se pulsa
+//   filas 2-3   caja de la ultima tecla (columnas 0-7), llena mientras se pulsa
 //   fila 5      barra de progreso al mantener una tecla (columnas 0-7)
 //   filas 6-7   linea inferior (columnas 0-9): contador, aviso o alerta
 //   filas 2-7   mascota (columnas 10-15)
@@ -96,12 +96,14 @@ public:
 
   // Ultima tecla: caja llena con esquinas redondeadas mientras esta
   // presionada, solo el texto cuando se suelta.
+  // La etiqueta es la fuente chica dibujada al doble: una fuente grande propia
+  // costaba 4,5 KB de flash, y esa flash se fue al infrarrojo.
   void mostrarTecla(const char *etiqueta, bool llena) {
     const uint8_t largo = strlen(etiqueta);
     rellenarCaja(llena);
-    oled_.setFont(FUENTE_GRANDE);
+    oled_.setFont(FUENTE_CHICA);
     oled_.setInverseFont(llena ? 1 : 0);
-    oled_.drawString(CAJA_COL + (CAJA_ANCHO - 2 * largo) / 2, CAJA_FILA, etiqueta);
+    oled_.draw2x2String(CAJA_COL + (CAJA_ANCHO - 2 * largo) / 2, CAJA_FILA, etiqueta);
     oled_.setInverseFont(0);
   }
 
@@ -212,17 +214,17 @@ public:
   void apagar(bool apagada) { oled_.setPowerSave(apagada ? 1 : 0); }
 
 private:
-  static const uint8_t CAJA_COL = 0, CAJA_FILA = 2, CAJA_ANCHO = 8, CAJA_ALTO = 3;
+  static const uint8_t CAJA_COL = 0, CAJA_FILA = 2, CAJA_ANCHO = 8, CAJA_ALTO = 2;
   static const uint8_t PROGRESO_FILA = 5, PROGRESO_MAX = CAJA_ANCHO * 8;
   static const uint8_t LINEA_COL = 0, LINEA_FILA = 6;
   static const uint8_t MASCOTA_COL = 10, MASCOTA_FILA = 2;
   static const uint8_t HORA_COL = 9, ENLACE_COL = 15;
   static const uint8_t CELDA_ANCHO = 16 / cfg::N_COLS;
 
-  // Fuentes de U8x8: 8x8, 8x16 y 16x24 pixeles por caracter.
+  // Fuentes de U8x8: 8x8 y 8x16 pixeles por caracter. La grande es la chica
+  // dibujada al doble (draw2x2String).
   const uint8_t *const FUENTE_CHICA   = u8x8_font_chroma48medium8_r;
   const uint8_t *const FUENTE_MEDIANA = u8x8_font_7x14B_1x2_r;
-  const uint8_t *const FUENTE_GRANDE  = u8x8_font_courB18_2x3_r;
 
   U8X8_SSD1306_128X64_NONAME_HW_I2C oled_;
   uint8_t  contraste_;

@@ -4,7 +4,7 @@
 #include <Arduino.h>
 
 #define NOMBRE_DISPOSITIVO "MK-16"   // maximo 8 caracteres
-#define VERSION_FIRMWARE   "2.1.0"
+#define VERSION_FIRMWARE   "2.4.0"
 
 namespace cfg {
 
@@ -22,6 +22,9 @@ const uint16_t ASENTAMIENTO_US = 50;   // espera tras conmutar una columna
 
 // La tecla de la esquina superior izquierda es del propio teclado: tocarla
 // muestra el mapa de teclas y mantenerla, los datos del equipo. No se envia.
+// Mantenida junto con otra tecla durante T_COMBINACION, en cualquier orden,
+// forma una combinacion (ESC + Bloq Num cambia de modo; el servidor decide que
+// hace cada una).
 const uint8_t TECLA_ESC = 0;
 
 // ---- Enlaces serie ----
@@ -29,6 +32,10 @@ const uint8_t PIN_BT_RX   = 6;         // <- TXD del HC-06
 const uint8_t PIN_BT_TX   = 7;         // -> divisor -> RXD del HC-06
 const long    BAUDIOS_BT  = 9600;
 const long    BAUDIOS_USB = 115200;
+
+// ---- Infrarrojo (ver infrarrojo.h) ----
+const uint8_t PIN_IR_RX = 11;          // <- salida del receptor de 38 kHz
+const uint8_t PIN_IR_TX = 12;          // -> resistencia -> LED IR -> GND
 
 // ---- Pantalla ----
 const uint8_t DIR_OLED         = 0x3C;
@@ -45,6 +52,7 @@ const uint16_t T_RESPIRO       = 650;      // sube y baja al respirar, despierta
 const uint16_t T_RONQUIDO      = 900;      // respiracion y "z" al dormir
 const uint16_t T_DESTELLO      = 120;      // icono de enlace al transmitir
 const uint16_t T_MANTENER      = 600;      // tecla apretada: pasa a "mantener"
+const uint16_t T_COMBINACION   = 1000;     // ESC + otra tecla: hasta que cuenta
 const uint16_t T_AVISO         = 3000;     // mensaje breve del servidor
 const uint16_t T_INFO          = 1000;     // refresco de la pantalla de datos
 const uint16_t T_PEDIR_MAPA    = 5000;     // espera minima entre pedidos de mapa

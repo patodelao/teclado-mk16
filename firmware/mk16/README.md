@@ -23,11 +23,21 @@ encendido y el resultado de cada acción. El lado del servidor está en el repo
   progreso bajo la caja; a los 0,6 s se dispara y la caja se llena.
 - **ESC es del teclado** y no se envía. Tocarla alterna con el **mapa**: la
   pantalla entera como grilla 4×4 con la etiqueta de cada tecla en su lugar,
-  en video inverso las que tienen su luz encendida. Mantenerla muestra los
-  **datos del equipo**: pulsaciones, tiempo encendido, enlace, hora, crc del
-  mapa y líneas descartadas.
+  en video inverso las que tienen su luz encendida. Mantenerla sola muestra
+  los **datos del equipo**: pulsaciones, tiempo encendido, enlace, hora, crc
+  del mapa y líneas descartadas.
+- **Combinaciones** (v2.2, en cualquier orden desde la v2.3): con ESC
+  apretada, las demás teclas no se envían como teclas. Si ESC y otra quedan
+  apretadas juntas 1 s (una barra muestra el avance), se manda `F,<id>` y el
+  servidor decide qué hace. ESC + Bloq Num alterna entre Casa y Media. Si la
+  otra tecla llegó antes que la ESC, se le manda su "soltada" para que el
+  servidor corte cualquier repetición.
 - **Mapa de teclas en EEPROM:** lo decide el servidor y queda guardado, así el
   mapa se ve aunque el teclado arranque sin enlace.
+- **Infrarrojo** (v2.4): receptor de 38 kHz en D11 y LED IR en D12, con
+  IRremote limitado a Samsung y NEC. Emite lo que pide el servidor (`R`) y le
+  avisa cada código que recibe (`X`); las repeticiones de un botón mantenido
+  no se mandan.
 - **Alertas** del servidor: despiertan la pantalla y quedan en video inverso
   hasta la próxima tecla.
 - Contador histórico de pulsaciones, guardado en la EEPROM.
@@ -50,6 +60,8 @@ Del teclado al servidor:
 | `I,<nombre>,<versión>,<crc>` | Al arrancar, con el crc del mapa que tiene |
 | `K,<id>,<1 o 0>,<etiqueta>` | Tecla presionada (1) o soltada (0) |
 | `M,<id>` | Tecla mantenida 0,6 s (solo si el mapa le da acción al mantener o repetir) |
+| `F,<id>` | ESC + tecla mantenidas 1 s: combinación. Esa tecla no se mandó como `K` |
+| `X,<S\|N>,<dirección>,<comando>` | Código infrarrojo recibido, en hex |
 | `S,<pulsaciones>,<errores>` | Estadísticas: al arrancar y cada minuto (HA las muestra como sensores) |
 | `?` | El crc del mapa no coincide con el del servidor: que lo reenvíe |
 
@@ -65,6 +77,8 @@ hexadecimal (como NMEA). Las que no cierran se descartan:
 | `B,<contraste>` | Contraste de la pantalla activa, 0 a 255 |
 | `N,<nombre>` | Modo de teclas, para la barra (hasta 8 caracteres) |
 | `C,<segundos>,<texto>` | Cuenta regresiva en la línea inferior; `C,0,` la corta |
+| `P,` | "¿Estás ahí?": el teclado contesta con `S` en el acto (v2.3) |
+| `R,<S\|N>,<dirección>,<comando>,<repeticiones>` | Emitir un código infrarrojo (v2.4) |
 
 `id` va de `00` a `15` y vale `fila × 4 + columna`, contando desde la esquina
 superior izquierda. Ejemplo: `K,05,1,PEL`. Sin latidos durante 15 s el
@@ -88,6 +102,7 @@ mismo (`crc_mapa()` en `teclado_mk16.py`).
 | `teclas.h` | Mapa de teclas: etiquetas y banderas, crc y EEPROM |
 | `matriz.h` | Escaneo y antirrebote de la matriz |
 | `enlace.h` | Recepción de líneas con checksum |
+| `infrarrojo.h` | Configuración de IRremote: pines y protocolos |
 | `mascota.h` | Comportamiento de la mascota |
 | `pantalla.h` | Todo lo que se dibuja en la OLED |
 | `graficos.h` | Mascota e iconos, generado desde `graficos/` |
@@ -98,7 +113,8 @@ mismo (`crc_mapa()` en `teclado_mk16.py`).
   repo `homelab`. Se recarga solo; no hace falta reflashear.
 - **Nombre y versión:** `NOMBRE_DISPOSITIVO` y `VERSION_FIRMWARE` en
   `config.h`. El nombre admite hasta 8 caracteres.
-- **Tiempos:** las constantes `T_...` de `config.h` (mantener, aviso, reposo).
+- **Tiempos:** las constantes `T_...` de `config.h` (mantener, combinación,
+  aviso, reposo).
 - **Etiquetas de fábrica** (antes del primer mapa): `ETIQUETAS_FABRICA` en
   `teclas.h`, hasta 3 caracteres.
 - **Dibujos:** edita `graficos/mascota_cuadros.txt` o `graficos/iconos.txt`
@@ -107,7 +123,8 @@ mismo (`crc_mapa()` en `teclado_mk16.py`).
 
 ## Compilación
 
-IDE de Arduino, placa Arduino Uno. Requiere la librería **U8g2** (de oliver).
+IDE de Arduino, placa Arduino Uno. Requiere las librerías **U8g2** (de oliver)
+e **IRremote** 4.x (de Armin Joachimsmeyer).
 `Wire`, `EEPROM` y `SoftwareSerial` vienen con el núcleo AVR.
 
 Con `arduino-cli`, desde la carpeta `firmware`:
@@ -120,7 +137,10 @@ arduino-cli compile -b arduino:avr:uno mk16
 arduino-cli upload -p COM5 -b arduino:avr:uno mk16
 ```
 
-La v2.1.0 ocupa 28,2 KB de 31,5 KB de flash y 1119 B de 2048 B de RAM. Los
+La v2.4.0 ocupa 28,0 KB de 31,5 KB de flash (86 %) y 1246 B de 2048 B de RAM.
+Tiene infrarrojo y aun así ocupa menos que la 2.3.0: la etiqueta grande pasó de
+una fuente propia (`courB18`, 4,5 KB) a la fuente chica dibujada al doble con
+`draw2x2String`, que no cuesta nada. Los
 dos límites ya importan: las cadenas fijas van con `F()` / `PSTR()`, la OLED se
 maneja sin framebuffer, y los números se leen con parsers propios (`leerHex`,
 `leerDecimal`) porque `strtoul` y `strtol` pesaban medio KB cada uno.
@@ -134,6 +154,8 @@ maneja sin framebuffer, y los números se leen con parsers propios (`leerHex`,
 | HC-06 TXD | D6 |
 | HC-06 RXD (divisor 1 kΩ / 2 kΩ) | D7 |
 | OLED SDA / SCL | A4 / A5 |
+| Receptor IR (salida) | D11 |
+| LED IR (con 220 Ω en serie) | D12 |
 
 El HC-06 está emparejado con el servidor (PIN 1234). Mientras el servidor lo
 tiene tomado, no acepta otra conexión: para probarlo desde el celular hay que

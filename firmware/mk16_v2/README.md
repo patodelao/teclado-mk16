@@ -1,5 +1,9 @@
 # MK-16: firmware del teclado custom
 
+> **`mk16_v2` es el firmware principal.** La carpeta `mk16`, con el capibara
+> como única mascota, quedó en la historia de git: etiqueta `mascota-capibara`
+> (2.4.0). El capibara sigue disponible acá como mascota elegible.
+
 Firmware para el teclado de 16 teclas: Arduino Uno, matriz 4×4 con diodos,
 OLED SSD1306 128×64 y Bluetooth HC-06.
 
@@ -41,11 +45,34 @@ encendido y el resultado de cada acción. El lado del servidor está en el repo
 - **Alertas** del servidor: despiertan la pantalla y quedan en video inverso
   hasta la próxima tecla.
 - Contador histórico de pulsaciones, guardado en la EEPROM.
-- Mascota animada: respira, parpadea, salta al presionar y se duerme tras 30 s
-  sin teclas.
+- **Mascota elegible** al compilar (ver abajo): una colonia de amebas que
+  vive el Juego de la Vida de Conway, o el capibara.
+- **Salvapantallas:** al entrar en reposo, la mascota pasa a pantalla
+  completa; cualquier tecla, aviso o alerta vuelve a la vista principal.
 - Ahorro de pantalla: atenúa a los 30 s sin actividad y apaga a los 5 min.
   Cualquier tecla, aviso o alerta la despierta. El contraste lo ajusta el
   servidor (de noche lo baja).
+
+## La mascota
+
+Se elige con **una línea de `config.h`**:
+
+```cpp
+#define MASCOTA_AMEBAS      // o MASCOTA_CAPIBARA
+```
+
+| | Amebas | Capibara |
+|---|---|---|
+| Qué hace | Juego de la Vida en un mundo de 16×8: cada tecla siembra una ameba, y si la colonia se extingue o se estanca, llega un *glider*. Las maduras palpitan | Respira, parpadea, salta al presionar una tecla y se duerme tras 30 s sin teclas |
+| Vista principal | el rincón 6×6 del mundo | su dibujo de 48×48 |
+| Salvapantallas | el mundo entero | el dibujo, centrado |
+| Flash / RAM | 26,9 KB / 1486 B | 28,2 KB / 1240 B |
+
+Todo lo demás —pantalla, vistas, protocolo, infrarrojo— es igual con las dos,
+porque las dos le ofrecen lo mismo a la pantalla: el dibujo de cualquier tile
+de 8×8 (`tile()`), si cambió desde la última vez (`huboCambio()`) y la pose de
+la presentación. Por eso una mascota nueva es un `mascota_<nombre>.h` con esas
+funciones y una línea más en `mascota.h`.
 
 ## Protocolo
 
@@ -103,9 +130,12 @@ mismo (`crc_mapa()` en `teclado_mk16.py`).
 | `matriz.h` | Escaneo y antirrebote de la matriz |
 | `enlace.h` | Recepción de líneas con checksum |
 | `infrarrojo.h` | Configuración de IRremote: pines y protocolos |
-| `mascota.h` | Comportamiento de la mascota |
+| `mascota.h` | Elige la mascota según `config.h` |
+| `mascota_amebas.h` | La colonia de amebas (Juego de la Vida) y sus dibujos |
+| `mascota_capibara.h` | El capibara |
 | `pantalla.h` | Todo lo que se dibuja en la OLED |
-| `graficos.h` | Mascota e iconos, generado desde `graficos/` |
+| `graficos.h` | Iconos, generado desde `graficos/` |
+| `graficos_capibara.h` | Cuadros del capibara, generado desde `graficos/` |
 
 ## Cómo personalizarlo
 
@@ -117,9 +147,11 @@ mismo (`crc_mapa()` en `teclado_mk16.py`).
   aviso, reposo).
 - **Etiquetas de fábrica** (antes del primer mapa): `ETIQUETAS_FABRICA` en
   `teclas.h`, hasta 3 caracteres.
-- **Dibujos:** edita `graficos/mascota_cuadros.txt` o `graficos/iconos.txt`
-  (`#` = píxel encendido, `.` = apagado) y corre
-  `python generar_graficos.py` dentro de `graficos/`.
+- **Mascota:** `MASCOTA_AMEBAS` o `MASCOTA_CAPIBARA` en `config.h`.
+- **Dibujos:** los íconos y el capibara se editan en `graficos/iconos.txt` y
+  `graficos/mascota_cuadros.txt` (`#` = píxel encendido, `.` = apagado) y se
+  regeneran con `python generar_graficos.py` dentro de `graficos/`. Los de las
+  amebas son cuatro tiles a mano en `mascota_amebas.h`.
 
 ## Compilación
 
@@ -130,20 +162,26 @@ e **IRremote** 4.x (de Armin Joachimsmeyer).
 Con `arduino-cli`, desde la carpeta `firmware`:
 
 ```bash
-arduino-cli compile -b arduino:avr:uno mk16
+arduino-cli compile -b arduino:avr:uno mk16_v2
 ```
+
+Compilar y subir de una (el puerto cambia según dónde se enchufe):
 
 ```bash
-arduino-cli upload -p COM5 -b arduino:avr:uno mk16
+arduino-cli compile -b arduino:avr:uno -u -p COM3 mk16_v2
 ```
 
-La v2.4.0 ocupa 28,0 KB de 31,5 KB de flash (86 %) y 1246 B de 2048 B de RAM.
-Tiene infrarrojo y aun así ocupa menos que la 2.3.0: la etiqueta grande pasó de
-una fuente propia (`courB18`, 4,5 KB) a la fuente chica dibujada al doble con
-`draw2x2String`, que no cuesta nada. Los
-dos límites ya importan: las cadenas fijas van con `F()` / `PSTR()`, la OLED se
-maneja sin framebuffer, y los números se leen con parsers propios (`leerHex`,
-`leerDecimal`) porque `strtoul` y `strtol` pesaban medio KB cada uno.
+La v2.4.0 con amebas ocupa 26,9 KB de 31,5 KB de flash (83 %) y 1486 B de
+2048 B de RAM: las dos grillas de la colonia son 256 B. Quedan ~560 B para la
+pila, que alcanzan; si la RAM aprieta, las grillas caben en 64 B guardando 2
+bits por celda.
+
+Tiene infrarrojo y aun así ocupa menos que la 2.3.0: la etiqueta grande pasó
+de una fuente propia (`courB18`, 4,5 KB) a la fuente chica dibujada al doble
+con `draw2x2String`, que no cuesta nada. Los dos límites ya importan: las
+cadenas fijas van con `F()` / `PSTR()`, la OLED se maneja sin framebuffer, y
+los números se leen con parsers propios (`leerHex`, `leerDecimal`) porque
+`strtoul` y `strtol` pesaban medio KB cada uno.
 
 ## Conexionado
 

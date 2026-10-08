@@ -6,6 +6,9 @@
 #define NOMBRE_DISPOSITIVO "MK-16"   // maximo 8 caracteres
 #define VERSION_FIRMWARE   "2.4.0"
 
+// La mascota (ver mascota.h): MASCOTA_AMEBAS o MASCOTA_CAPIBARA.
+#define MASCOTA_AMEBAS
+
 namespace cfg {
 
 // ---- Matriz de teclas ----

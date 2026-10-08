@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
-Genera ../graficos.h a partir de mascota_cuadros.txt e iconos.txt.
+Genera, a partir de iconos.txt y mascota_cuadros.txt:
+  ../graficos.h          los iconos, que usan todas las mascotas
+  ../graficos_capibara.h los cuadros del capibara (MASCOTA_CAPIBARA en config.h)
 
 Uso (desde esta carpeta):
     python generar_graficos.py
@@ -56,30 +58,14 @@ if any(len(f) != alto for _, f in cuadros):
     raise SystemExit("mascota_cuadros.txt: todos los cuadros deben tener el mismo alto")
 iconos = leer_bloques("iconos.txt", 8)
 
-h = [
+CABECERA = [
     "// Generado por graficos/generar_graficos.py. No editar a mano:",
     "// cambia los dibujos en graficos/*.txt y vuelve a generar.",
     "#pragma once",
     "#include <avr/pgmspace.h>",
-    "",
-    f"#define MASCOTA_TILES_ANCHO {ANCHO_MASCOTA // 8}",
-    f"#define MASCOTA_TILES_ALTO  {alto // 8}",
-    "",
-    "enum {",
 ]
-h += [f"  MASCOTA_{nombre}," for nombre, _ in cuadros]
-h += [
-    "  MASCOTA_N_CUADROS",
-    "};",
-    "",
-    "// [cuadro][fila de tiles][columna de pixeles]",
-    "const uint8_t MASCOTA[MASCOTA_N_CUADROS][MASCOTA_TILES_ALTO][MASCOTA_TILES_ANCHO * 8] PROGMEM = {",
-]
-for nombre, filas in cuadros:
-    h.append(f"  {{ // {nombre}")
-    h += [f"    {fila_de_tiles(filas, t, ANCHO_MASCOTA)}," for t in range(alto // 8)]
-    h.append("  },")
-h.append("};")
+
+h = list(CABECERA)
 for nombre, filas in iconos:
     tiles = len(filas) // 8
     h += ["", f"// Icono de 8 x {len(filas)} pixeles: [tile de arriba a abajo][columna de pixeles]",
@@ -87,6 +73,28 @@ for nombre, filas in iconos:
     h += [f"  {fila_de_tiles(filas, t, 8)}," for t in range(tiles)]
     h.append("};")
 
+c = CABECERA + [
+    "",
+    f"#define MASCOTA_TILES_ANCHO {ANCHO_MASCOTA // 8}",
+    f"#define MASCOTA_TILES_ALTO  {alto // 8}",
+    "",
+    "enum {",
+]
+c += [f"  MASCOTA_{nombre}," for nombre, _ in cuadros]
+c += [
+    "  MASCOTA_N_CUADROS",
+    "};",
+    "",
+    "// [cuadro][fila de tiles][columna de pixeles]",
+    "const uint8_t MASCOTA[MASCOTA_N_CUADROS][MASCOTA_TILES_ALTO][MASCOTA_TILES_ANCHO * 8] PROGMEM = {",
+]
+for nombre, filas in cuadros:
+    c.append(f"  {{ // {nombre}")
+    c += [f"    {fila_de_tiles(filas, t, ANCHO_MASCOTA)}," for t in range(alto // 8)]
+    c.append("  },")
+c.append("};")
+
 (AQUI.parent / "graficos.h").write_text("\n".join(h) + "\n", encoding="utf-8", newline="\n")
-total = len(cuadros) * ANCHO_MASCOTA * alto // 8 + sum(len(f) for _, f in iconos)
-print(f"graficos.h generado: {len(cuadros)} cuadros de mascota, {len(iconos)} iconos, {total} bytes de flash")
+(AQUI.parent / "graficos_capibara.h").write_text("\n".join(c) + "\n", encoding="utf-8", newline="\n")
+total = len(cuadros) * ANCHO_MASCOTA * alto // 8
+print(f"graficos.h: {len(iconos)} iconos | graficos_capibara.h: {len(cuadros)} cuadros, {total} bytes de flash")

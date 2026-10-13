@@ -25,15 +25,16 @@ encendido y el resultado de cada acción. El lado del servidor está en el repo
   el apagado del PC.
 - **Mantener:** las teclas con acción al mantener muestran una barra de
   progreso bajo la caja; a los 0,6 s se dispara y la caja se llena.
-- **ESC es del teclado** y no se envía. Tocarla alterna con el **mapa**: la
-  pantalla entera como grilla 4×4 con la etiqueta de cada tecla en su lugar,
-  en video inverso las que tienen su luz encendida. Mantenerla sola muestra
-  los **datos del equipo**: pulsaciones, tiempo encendido, enlace, hora, crc
-  del mapa y líneas descartadas.
-- **Combinaciones** (v2.2, en cualquier orden desde la v2.3): con ESC
-  apretada, las demás teclas no se envían como teclas. Si ESC y otra quedan
-  apretadas juntas 1 s (una barra muestra el avance), se manda `F,<id>` y el
-  servidor decide qué hace. ESC + Bloq Num alterna entre Casa y Media. Si la
+- **ESC es del teclado** y no se envía como tecla. **Tocarla sola** manda
+  `F,00` y el servidor decide qué hace (hoy, cambiar de modo). **Mantenerla**
+  muestra el **mapa** mientras se sostiene: la pantalla entera como grilla 4×4
+  con la etiqueta de cada tecla en su lugar, en video inverso las activas. A
+  los 3 s pasa a los **datos del equipo**: pulsaciones, tiempo encendido,
+  enlace, hora, crc del mapa y líneas descartadas.
+- **Combinaciones** (v2.2, en cualquier orden desde la v2.3, medio segundo
+  desde la v2.5): con ESC apretada, las demás teclas no se envían como
+  teclas. Si ESC y otra quedan apretadas juntas medio segundo (una barra
+  muestra el avance), se manda `F,<id>` y el servidor decide qué hace. Si la
   otra tecla llegó antes que la ESC, se le manda su "soltada" para que el
   servidor corte cualquier repetición.
 - **Mapa de teclas en EEPROM:** lo decide el servidor y queda guardado, así el
@@ -46,7 +47,12 @@ encendido y el resultado de cada acción. El lado del servidor está en el repo
   hasta la próxima tecla.
 - Contador histórico de pulsaciones, guardado en la EEPROM.
 - **Mascota elegible** al compilar (ver abajo): una colonia de amebas que
-  vive el Juego de la Vida de Conway, o el capibara.
+  vive el Juego de la Vida de Conway, o el capibara. Desde la v2.6 **reacciona
+  a la casa**: se agita cuando se prende una luz, se asusta con una alerta y
+  duerme con la tele apagada o de noche.
+- **Snake** (v2.6): un juego a pantalla completa que corre entero en el
+  teclado. Lo abre el servidor con `J,snake` (hoy, ESC + → en Media); ver
+  abajo.
 - **Salvapantallas:** al entrar en reposo, la mascota pasa a pantalla
   completa; cualquier tecla, aviso o alerta vuelve a la vista principal.
 - Ahorro de pantalla: atenúa a los 30 s sin actividad y apaga a los 5 min.
@@ -64,15 +70,52 @@ Se elige con **una línea de `config.h`**:
 | | Amebas | Capibara |
 |---|---|---|
 | Qué hace | Juego de la Vida en un mundo de 16×8: cada tecla siembra una ameba, y si la colonia se extingue o se estanca, llega un *glider*. Las maduras palpitan | Respira, parpadea, salta al presionar una tecla y se duerme tras 30 s sin teclas |
+| Una luz que se prende (`V,L`) | nace un *glider* y seis jóvenes, y 4 s de generaciones rápidas | salta |
+| Una alerta (`A`) | todas se encogen a jóvenes | salta |
+| La casa duerme (`H`, último campo) | generaciones cada 2,5 s, una sola nueva cada 10 s, las maduras no palpitan | se duerme a los 3 s sin teclas, no a los 30 |
 | Vista principal | el rincón 6×6 del mundo | su dibujo de 48×48 |
 | Salvapantallas | el mundo entero | el dibujo, centrado |
-| Flash / RAM | 26,9 KB / 1486 B | 28,2 KB / 1240 B |
+| Flash / RAM (v2.6.0, con snake) | 28,8 KB / 1488 B | 29,9 KB / 1461 B |
 
 Todo lo demás —pantalla, vistas, protocolo, infrarrojo— es igual con las dos,
 porque las dos le ofrecen lo mismo a la pantalla: el dibujo de cualquier tile
 de 8×8 (`tile()`), si cambió desde la última vez (`huboCambio()`) y la pose de
-la presentación. Por eso una mascota nueva es un `mascota_<nombre>.h` con esas
-funciones y una línea más en `mascota.h`.
+la presentación; y al programa, las reacciones a la casa (`agitar()`,
+`asustar()`, `dormir()`). Por eso una mascota nueva es un `mascota_<nombre>.h`
+con esas funciones y una línea más en `mascota.h`.
+
+La casa duerme cuando el servidor sabe que la tele está apagada o es la hora
+de dormir de `[pantalla] noche` en `teclado.toml`. Una luz cuenta solo si está
+en `[luces]` y si el cambio es en vivo: los estados retenidos que llegan al
+reconectar al broker no agitan a nadie.
+
+## El snake
+
+Cancha de 32 × 16 celdas de 4 × 4 px: la pantalla entera. Se maneja con las
+flechas (teclas 12 a 15: ↑ ← ↓ →, `TECLA_ARRIBA`... en `config.h`), la
+viborita atraviesa los bordes y se pierde al chocar con el propio cuerpo. Cada
+manzana suma un punto y le quita 3 ms al paso (de 220 ms a 90 ms como
+máximo). Al perder muestra los puntos y el récord, guardado en la EEPROM
+(direcciones 100–103); una flecha empieza otra partida, pero recién a los
+0,8 s, para que la flecha que se venía apretando no se salte los puntos.
+**ESC sale.**
+
+Mientras se juega:
+
+- **Ninguna tecla sale del teclado**: ni `K`, ni `M`, ni combinaciones. Las
+  flechas de Media mandan flechas al PC; jugando, no.
+- La ESC con que se sale no manda `F,00` al soltarla (no cambia de modo) ni
+  muestra el mapa si se mantiene.
+- La pantalla no se atenúa; con el juego terminado, sí.
+- Una **alerta** o la **cuenta del apagado del PC** cierran el juego: la tecla
+  que cancela el apagado en Media es ↓.
+
+El cuerpo no se guarda como lista de posiciones (512 celdas × 2 bytes no
+caben en 2 KB de RAM): cada celda tiene 1 bit de ocupada y 2 bits con la
+dirección hacia el segmento siguiente, y la cola sigue esas direcciones. Son
+192 bytes. Como la OLED va sin framebuffer, cada celda que cambia redibuja el
+tile de 8 × 8 que la contiene, armado desde la cancha. Para hacerle lugar, la
+grilla de las amebas pasó a 2 bits por celda (de 256 B a 32 B).
 
 ## Protocolo
 
@@ -87,7 +130,7 @@ Del teclado al servidor:
 | `I,<nombre>,<versión>,<crc>` | Al arrancar, con el crc del mapa que tiene |
 | `K,<id>,<1 o 0>,<etiqueta>` | Tecla presionada (1) o soltada (0) |
 | `M,<id>` | Tecla mantenida 0,6 s (solo si el mapa le da acción al mantener o repetir) |
-| `F,<id>` | ESC + tecla mantenidas 1 s: combinación. Esa tecla no se mandó como `K` |
+| `F,<id>` | ESC + tecla mantenidas medio segundo: combinación (esa tecla no se mandó como `K`). `F,00`: ESC sola, tocada |
 | `X,<S\|N>,<dirección>,<comando>` | Código infrarrojo recibido, en hex |
 | `S,<pulsaciones>,<errores>` | Estadísticas: al arrancar y cada minuto (HA las muestra como sensores) |
 | `?` | El crc del mapa no coincide con el del servidor: que lo reenvíe |
@@ -97,7 +140,7 @@ hexadecimal (como NMEA). Las que no cierran se descartan:
 
 | Línea | Significado |
 |---|---|
-| `H,<HH:MM>,<crc>,<activas>` | Latido cada 5 s: hora, crc del mapa y máscara de teclas activas (hex) |
+| `H,<HH:MM>,<crc>,<activas>[,<duerme>]` | Latido cada 5 s: hora, crc del mapa, máscara de teclas activas (hex) y, desde la v2.6, si la casa duerme (`1`). Sin el último campo, despierta |
 | `L,<id>,<banderas>,<etiqueta>` | Una tecla del mapa. Banderas: 1 = mantener, 2 = repetir |
 | `T,<texto>` | Aviso breve (10 caracteres) en la línea inferior |
 | `A,<texto>` | Alerta: despierta la pantalla y se queda hasta la próxima tecla |
@@ -106,6 +149,8 @@ hexadecimal (como NMEA). Las que no cierran se descartan:
 | `C,<segundos>,<texto>` | Cuenta regresiva en la línea inferior; `C,0,` la corta |
 | `P,` | "¿Estás ahí?": el teclado contesta con `S` en el acto (v2.3) |
 | `R,<S\|N>,<dirección>,<comando>,<repeticiones>` | Emitir un código infrarrojo (v2.4) |
+| `J,<juego>` | Abrir un juego; hoy solo `snake` (v2.6) |
+| `V,L` | Se prendió una luz: la mascota se agita (v2.6) |
 
 `id` va de `00` a `15` y vale `fila × 4 + columna`, contando desde la esquina
 superior izquierda. Ejemplo: `K,05,1,PEL`. Sin latidos durante 15 s el
@@ -124,7 +169,7 @@ mismo (`crc_mapa()` en `teclado_mk16.py`).
 
 | Archivo | Contenido |
 |---|---|
-| `mk16.ino` | Programa principal: teclas, mensajes del servidor, vistas y reposo |
+| `mk16_v2.ino` | Programa principal: teclas, mensajes del servidor, vistas y reposo |
 | `config.h` | Nombre, versión, pines y tiempos |
 | `teclas.h` | Mapa de teclas: etiquetas y banderas, crc y EEPROM |
 | `matriz.h` | Escaneo y antirrebote de la matriz |
@@ -133,6 +178,7 @@ mismo (`crc_mapa()` en `teclado_mk16.py`).
 | `mascota.h` | Elige la mascota según `config.h` |
 | `mascota_amebas.h` | La colonia de amebas (Juego de la Vida) y sus dibujos |
 | `mascota_capibara.h` | El capibara |
+| `juego_snake.h` | El snake |
 | `pantalla.h` | Todo lo que se dibuja en la OLED |
 | `graficos.h` | Iconos, generado desde `graficos/` |
 | `graficos_capibara.h` | Cuadros del capibara, generado desde `graficos/` |
@@ -171,10 +217,12 @@ Compilar y subir de una (el puerto cambia según dónde se enchufe):
 arduino-cli compile -b arduino:avr:uno -u -p COM3 mk16_v2
 ```
 
-La v2.4.0 con amebas ocupa 26,9 KB de 31,5 KB de flash (83 %) y 1486 B de
-2048 B de RAM: las dos grillas de la colonia son 256 B. Quedan ~560 B para la
-pila, que alcanzan; si la RAM aprieta, las grillas caben en 64 B guardando 2
-bits por celda.
+La v2.6.0 con amebas ocupa 28,8 KB de 31,5 KB de flash (91 %) y 1488 B de
+2048 B de RAM: lo mismo que la 2.5.0 en RAM aunque suma el snake (192 B),
+porque la grilla de las amebas pasó a 2 bits por celda y la de la generación
+siguiente vive en la pila solo mientras se calcula. Quedan ~560 B para la
+pila, que alcanzan. Los textos fijos del snake van desde la flash por el mismo
+motivo: como literales, eran 42 B de RAM.
 
 Tiene infrarrojo y aun así ocupa menos que la 2.3.0: la etiqueta grande pasó
 de una fuente propia (`courB18`, 4,5 KB) a la fuente chica dibujada al doble
@@ -193,7 +241,7 @@ los números se leen con parsers propios (`leerHex`, `leerDecimal`) porque
 | HC-06 RXD (divisor 1 kΩ / 2 kΩ) | D7 |
 | OLED SDA / SCL | A4 / A5 |
 | Receptor IR (salida) | D11 |
-| LED IR (con 220 Ω en serie) | D12 |
+| LED IR, por un transistor S9018 (base con 1 kΩ; LED y 180 Ω ½ W desde Vin al colector) | D12 |
 
 El HC-06 está emparejado con el servidor (PIN 1234). Mientras el servidor lo
 tiene tomado, no acepta otra conexión: para probarlo desde el celular hay que

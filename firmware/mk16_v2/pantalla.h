@@ -175,6 +175,9 @@ public:
     oled_.setInverseFont(0);
   }
 
+  // Un tile suelto, armado por quien llama (el snake).
+  void dibujarTile(uint8_t x, uint8_t y, uint8_t *tile) { oled_.drawTile(x, y, 1, tile); }
+
   void destellarEnlace(uint32_t ahora) {
     if (barraVisible_ && !destello_) dibujarIconoEnlace(true);
     destello_ = true;

@@ -2,8 +2,11 @@
 // El capibara: respira, parpadea, salta al presionar una tecla y se duerme
 // tras T_DORMIR sin teclas. Es la mascota con MASCOTA_CAPIBARA en config.h
 // (ver mascota.h). Sus cuadros se generan desde graficos/mascota_cuadros.txt.
+// De la casa: una luz que se prende o una alerta lo hacen saltar, y si la casa
+// duerme (tele apagada o de noche) se duerme a los pocos segundos.
 // Lo que cualquier mascota le ofrece a mk16_v2.ino y a pantalla.h:
 //   iniciar(ahora), alPresionarTecla(ahora), actualizar(ahora)
+//   agitar(ahora), asustar(ahora), dormir(si)    las reacciones a la casa
 //   huboCambio()          hay que volver a dibujarla
 //   tile(x, y, completa, destino)
 //                         los 8 bytes del tile (x, y): en la ventana de 6x6 de
@@ -24,6 +27,7 @@ public:
     ronquidoAlto_ = false;
     respiroBajo_ = false;
     semillaLista_ = false;
+    casaDuerme_ = false;
     esperaParpadeo_ = cfg::T_PARPADEO_MIN;
     tUltimaTecla_ = tParpadeo_ = tAnimo_ = tRonquido_ = tRespiro_ = ahora;
     cuadroAnterior_ = 255;
@@ -35,10 +39,14 @@ public:
       randomSeed(micros());   // el instante de la primera tecla es impredecible
       semillaLista_ = true;
     }
-    animo_ = CONTENTA;
-    tAnimo_ = ahora;
+    saltar(ahora);
     tUltimaTecla_ = ahora;
   }
+
+  // No cuentan como tecla: si estaba dormido, salta y se vuelve a dormir.
+  void agitar(uint32_t ahora) { saltar(ahora); }
+  void asustar(uint32_t ahora) { saltar(ahora); }
+  void dormir(bool si) { casaDuerme_ = si; }
 
   void actualizar(uint32_t ahora) {
     switch (animo_) {
@@ -55,7 +63,7 @@ public:
           respiroBajo_ = !respiroBajo_;
           tRespiro_ = ahora;
         }
-        if (ahora - tUltimaTecla_ >= cfg::T_DORMIR) {
+        if (ahora - tUltimaTecla_ >= (casaDuerme_ ? T_DORMIR_CASA : cfg::T_DORMIR)) {
           animo_ = DORMIDA;
           ronquidoAlto_ = false;
           tRonquido_ = ahora;
@@ -110,11 +118,14 @@ public:
   }
 
 private:
+  static const uint16_t T_DORMIR_CASA = 3000;   // sin teclas, con la casa dormida
+
   Animo    animo_;
   bool     ojosCerrados_;
   bool     ronquidoAlto_;
   bool     respiroBajo_;
   bool     semillaLista_;
+  bool     casaDuerme_;
   uint16_t esperaParpadeo_;   // tiempo hasta el proximo parpadeo
   uint32_t tUltimaTecla_;
   uint32_t tAnimo_;
@@ -123,4 +134,9 @@ private:
   uint32_t tRespiro_;
   uint8_t  cuadroAnterior_;   // para saber si hay que redibujar
   bool     cambio_;
+
+  void saltar(uint32_t ahora) {
+    animo_ = CONTENTA;
+    tAnimo_ = ahora;
+  }
 };

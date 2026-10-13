@@ -15,12 +15,14 @@
 #include "infrarrojo.h"
 #include "mascota.h"
 #include "pantalla.h"
+#include "juego_snake.h"
 
 SoftwareSerial bt(cfg::PIN_BT_RX, cfg::PIN_BT_TX);
 Matriz   matriz;
 Mapa     mapa;
 Mascota  mascota;
 Pantalla pantalla;
+Snake    snake;
 Receptor rxBt, rxUsb;
 
 Print *const SALIDAS[] = {&Serial, &bt};
@@ -28,7 +30,7 @@ Print *const SALIDAS[] = {&Serial, &bt};
 // ---------- Estado de la aplicacion ----------
 
 enum : uint8_t { PANTALLA_ACTIVA, PANTALLA_ATENUADA, PANTALLA_APAGADA };
-enum : uint8_t { VISTA_PRINCIPAL, VISTA_MAPA, VISTA_INFO, VISTA_SALVAPANTALLAS };
+enum : uint8_t { VISTA_PRINCIPAL, VISTA_MAPA, VISTA_INFO, VISTA_SALVAPANTALLAS, VISTA_JUEGO };
 enum : uint8_t { LINEA_CONTADOR, LINEA_CUENTA, LINEA_AVISO, LINEA_ALERTA }; // <-- Esta es la línea que faltaba
 
 const uint8_t NINGUNA = 255;
@@ -270,6 +272,9 @@ void irA(uint8_t nueva, uint32_t ahora) {
     case VISTA_SALVAPANTALLAS:
       if (estadoPantalla != PANTALLA_APAGADA) pantalla.mostrarSalvapantallas(mascota);
       break;
+    case VISTA_JUEGO:
+      snake.iniciar(pantalla, ahora);
+      break;
   }
 }
 
@@ -285,6 +290,9 @@ void despertarPantalla(uint32_t ahora) {
 }
 
 void gestionarReposo(uint32_t ahora) {
+  // Jugando, la pantalla no se atenua aunque la viborita vaya derecho un
+  // rato sin tocar nada. Con el juego terminado, si.
+  if (vista == VISTA_JUEGO && snake.jugando()) return;
   const uint32_t quieto = ahora - tActividad;
   if (estadoPantalla == PANTALLA_ACTIVA && quieto >= cfg::T_DORMIR) {
     irA(VISTA_SALVAPANTALLAS, ahora);
@@ -342,10 +350,13 @@ void fijarActivas(uint16_t nuevas) {
   }
 }
 
+// H,<hh:mm>,<crc del mapa>,<teclas activas>[,<la casa duerme: 0|1>]
 void alLatido(char *hhmm, uint32_t ahora) {
   char *crc = siguienteCampo(hhmm);
   char *act = crc ? siguienteCampo(crc) : nullptr;
+  char *duerme = act ? siguienteCampo(act) : nullptr;
   if (!act || strlen(hhmm) != 5) return;
+  mascota.dormir(duerme && duerme[0] == '1');
 
   if (strcmp(hhmm, hora) != 0) {
     strcpy(hora, hhmm);
@@ -380,6 +391,7 @@ void alAviso(const char *texto, uint32_t ahora) {
 
 void alAlerta(const char *texto, uint32_t ahora) {
   copiarTexto(alerta, texto);
+  mascota.asustar(ahora);
   despertarPantalla(ahora);
   if (vista != VISTA_PRINCIPAL) irA(VISTA_PRINCIPAL, ahora);
   else dibujarLineaInferior();
@@ -403,6 +415,7 @@ void alCuenta(char *segundos, uint32_t ahora) {
     strncpy(textoCuenta, texto ? texto : "", sizeof(textoCuenta) - 1);
     textoCuenta[sizeof(textoCuenta) - 1] = '\0';
     despertarPantalla(ahora);
+    if (vista == VISTA_JUEGO) irA(VISTA_PRINCIPAL, ahora);
   }
   if (vista == VISTA_PRINCIPAL) dibujarLineaInferior();
 }
@@ -435,6 +448,18 @@ void atenderInfrarrojo() {
   IrReceiver.resume();
 }
 
+// J,<juego>: lo pide una combinacion del modo (hoy, ESC + -> en Media).
+void alJuego(const char *nombre, uint32_t ahora) {
+  if (strcmp_P(nombre, PSTR("snake")) != 0) return;
+  despertarPantalla(ahora);
+  irA(VISTA_JUEGO, ahora);
+}
+
+// V,<que>: algo que paso en la casa. L = se prendio una luz.
+void alEventoCasa(const char *que) {
+  if (que[0] == 'L') mascota.agitar(millis());
+}
+
 void procesarLinea(char *linea, uint32_t ahora) {
   tLatido = ahora;
   huboLatido = true;
@@ -451,6 +476,8 @@ void procesarLinea(char *linea, uint32_t ahora) {
     case 'C': alCuenta(dato, ahora); break;
     case 'P': enviarEstadisticas(ahora); break;
     case 'R': alEmitir(dato); break;
+    case 'J': alJuego(dato, ahora); break;
+    case 'V': alEventoCasa(dato); break;
   }
 }
 
@@ -485,13 +512,37 @@ void revisarEnlace(uint32_t ahora) {
 
 // ---------- Teclas ----------
 
+// En el juego las teclas no van al servidor: las flechas mueven la viborita y
+// ESC sale. Lo que se suelta adentro (la ESC y la flecha de la combinacion con
+// que se entro) solo se limpia, y la ESC con que se sale no manda F,00 al
+// soltarla ni muestra el mapa si se mantiene.
+void alTeclaEnJuego(uint8_t id, bool presionada, uint32_t ahora) {
+  const uint16_t mascara = (uint16_t)1 << id;
+  if (!presionada) {
+    mantenidas &= ~mascara;
+    enCombinacion &= ~mascara;
+    combinadas &= ~mascara;
+    return;
+  }
+  pulsaciones++;
+  if (id == cfg::TECLA_ESC) {
+    escModificadora = true;
+    irA(VISTA_PRINCIPAL, ahora);
+    return;
+  }
+  snake.tecla(pantalla, id, ahora);
+}
+
+// ESC sola: tocarla manda F,00 (cambiar de modo); si se mantuvo, se estaba
+// mirando el mapa o los datos y al soltarla se vuelve. Si en el medio se
+// apreto otra tecla, fue una combinacion y al soltarla no pasa nada mas.
 void alSoltarEsc(bool fueMantenida, uint32_t ahora) {
   if (escModificadora) {
     escModificadora = false;
     return;
   }
   if (fueMantenida) irA(vistaAntesInfo, ahora);
-  else irA(vista == VISTA_PRINCIPAL ? VISTA_MAPA : VISTA_PRINCIPAL, ahora);
+  else enviarCombinacion(cfg::TECLA_ESC);
 }
 
 void alCombinacion(uint8_t id, bool presionada, uint32_t ahora) {
@@ -540,6 +591,10 @@ void alCambiarTecla(uint8_t id, bool presionada) {
       (presionada ? (matriz.presionadas() >> cfg::TECLA_ESC) & 1 : (enCombinacion & mascara));
 
   despertarPantalla(ahora);
+  if (vista == VISTA_JUEGO) {
+    alTeclaEnJuego(id, presionada, ahora);
+    return;
+  }
   if (presionada) {
     pulsaciones++;
     mascota.alPresionarTecla(ahora);
@@ -597,7 +652,7 @@ void alMantener(uint8_t id, uint32_t ahora) {
   if (id == cfg::TECLA_ESC) {
     if (escModificadora) return;
     vistaAntesInfo = vista;
-    irA(VISTA_INFO, ahora);
+    irA(VISTA_MAPA, ahora);
     return;
   }
   enviarMantener(id);
@@ -609,6 +664,7 @@ uint32_t msJuntas(uint8_t id, uint32_t ahora) {
 }
 
 void revisarMantener(uint32_t ahora) {
+  if (vista == VISTA_JUEGO) return;   // ni M ni combinaciones: no salen del juego
   const uint16_t presionadas = matriz.presionadas();
   const uint16_t pendientes = presionadas & ~mantenidas & ~enCombinacion;
   for (uint8_t id = 0; pendientes >> id; id++) {
@@ -617,6 +673,12 @@ void revisarMantener(uint32_t ahora) {
     if (matriz.msSinCambio(id, ahora) < cfg::T_MANTENER) continue;
     mantenidas |= mascara;
     alMantener(id, ahora);
+  }
+
+  // ESC sola, mantenida mas alla del mapa: los datos del equipo.
+  if (vista == VISTA_MAPA && !escModificadora && ((presionadas & mantenidas) >> cfg::TECLA_ESC) & 1 &&
+      matriz.msSinCambio(cfg::TECLA_ESC, ahora) >= cfg::T_DATOS_ESC) {
+    irA(VISTA_INFO, ahora);
   }
 
   const uint16_t combinaciones = presionadas & enCombinacion & ~combinadas;
@@ -693,6 +755,7 @@ void loop() {
   }
 
   if (vista == VISTA_INFO && (ahora - tInfo) >= cfg::T_INFO) dibujarInfo(ahora);
+  if (vista == VISTA_JUEGO) snake.actualizar(pantalla, ahora);
 
   //gestionarReposo(ahora);
   pantalla.actualizar(ahora);

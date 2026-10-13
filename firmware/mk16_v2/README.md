@@ -8,8 +8,8 @@ Firmware para el teclado de 16 teclas: Arduino Uno, matriz 4×4 con diodos,
 OLED SSD1306 128×64 y Bluetooth HC-06.
 
 Desde la **v2.0.0** el teclado es parte del home-lab: le habla **directo al
-servidor** (el Mac mini, en la misma pieza) por Bluetooth y en los dos
-sentidos. Manda las teclas, y recibe qué hace cada una, la hora, qué está
+servidor** (el Mac mini, en la misma pieza) en los dos sentidos, por el cable
+USB o por Bluetooth. Manda las teclas, y recibe qué hace cada una, la hora, qué está
 encendido y el resultado de cada acción. El lado del servidor está en el repo
 `homelab`, carpeta `teclado/` (puente `teclado_mk16.py` y mapa `teclado.toml`).
 
@@ -40,9 +40,12 @@ encendido y el resultado de cada acción. El lado del servidor está en el repo
 - **Mapa de teclas en EEPROM:** lo decide el servidor y queda guardado, así el
   mapa se ve aunque el teclado arranque sin enlace.
 - **Infrarrojo** (v2.4): receptor de 38 kHz en D11 y LED IR en D12, con
-  IRremote limitado a Samsung y NEC. Emite lo que pide el servidor (`R`) y le
-  avisa cada código que recibe (`X`); las repeticiones de un botón mantenido
-  no se mandan.
+  IRremote limitado a Samsung, NEC y, desde la v2.7, Sony (los dos monitores
+  de la pieza). Emite lo que pide el servidor (`R`) y le avisa cada código
+  que recibe (`X`); las repeticiones de un botón mantenido no se mandan.
+- **Cable USB al Mac mini** (v2.7): el servidor le habla por USB y, mientras
+  lo haga, el Bluetooth calla (ver abajo). Por ahí también se flashea, desde
+  el servidor.
 - **Alertas** del servidor: despiertan la pantalla y quedan en video inverso
   hasta la próxima tecla.
 - Contador histórico de pulsaciones, guardado en la EEPROM.
@@ -75,7 +78,7 @@ Se elige con **una línea de `config.h`**:
 | La casa duerme (`H`, último campo) | generaciones cada 2,5 s, una sola nueva cada 10 s, las maduras no palpitan | se duerme a los 3 s sin teclas, no a los 30 |
 | Vista principal | el rincón 6×6 del mundo | su dibujo de 48×48 |
 | Salvapantallas | el mundo entero | el dibujo, centrado |
-| Flash / RAM (v2.6.0, con snake) | 28,8 KB / 1488 B | 29,9 KB / 1461 B |
+| Flash / RAM (v2.7.0) | 29,4 KB / 1513 B | 30,5 KB / 1486 B |
 
 Todo lo demás —pantalla, vistas, protocolo, infrarrojo— es igual con las dos,
 porque las dos le ofrecen lo mismo a la pantalla: el dibujo de cualquier tile
@@ -119,9 +122,16 @@ grilla de las amebas pasó a 2 bits por celda (de 256 B a 32 B).
 
 ## Protocolo
 
-Texto, una línea por mensaje. Sale y entra por Bluetooth (9600 baudios) **y**
-por USB (115200): por USB se puede probar todo con un monitor serie, o
-enchufarlo por cable al servidor.
+Texto, una línea por mensaje. Entra por Bluetooth (9600 baudios) **y** por
+USB (115200); por USB se puede probar todo con un monitor serie, y es como
+habla con el servidor desde el 13-10-2026.
+
+**Con el USB hablando, el Bluetooth calla.** Lo que el teclado manda va
+siempre por USB, y por Bluetooth solo si por USB no llegó ninguna línea
+válida en `T_SIN_ENLACE` (15 s). No es ahorro: cada byte que `SoftwareSerial`
+transmite apaga las interrupciones ~1 ms, y en ese rato el puerto USB, que a
+115200 recibe 11 bytes por milisegundo, pierde lo que llega. La pantalla de
+datos dice por cuál está: `Enlace usb` o `bt`.
 
 Del teclado al servidor:
 
@@ -131,7 +141,7 @@ Del teclado al servidor:
 | `K,<id>,<1 o 0>,<etiqueta>` | Tecla presionada (1) o soltada (0) |
 | `M,<id>` | Tecla mantenida 0,6 s (solo si el mapa le da acción al mantener o repetir) |
 | `F,<id>` | ESC + tecla mantenidas medio segundo: combinación (esa tecla no se mandó como `K`). `F,00`: ESC sola, tocada |
-| `X,<S\|N>,<dirección>,<comando>` | Código infrarrojo recibido, en hex |
+| `X,<S\|N\|Y>,<dirección>,<comando>[,<bits>]` | Código infrarrojo recibido, en hex. Y = Sony (la S ya era Samsung), con los bits de su trama: 12, 15 o 20 |
 | `S,<pulsaciones>,<errores>` | Estadísticas: al arrancar y cada minuto (HA las muestra como sensores) |
 | `?` | El crc del mapa no coincide con el del servidor: que lo reenvíe |
 
@@ -148,7 +158,7 @@ hexadecimal (como NMEA). Las que no cierran se descartan:
 | `N,<nombre>` | Modo de teclas, para la barra (hasta 8 caracteres) |
 | `C,<segundos>,<texto>` | Cuenta regresiva en la línea inferior; `C,0,` la corta |
 | `P,` | "¿Estás ahí?": el teclado contesta con `S` en el acto (v2.3) |
-| `R,<S\|N>,<dirección>,<comando>,<repeticiones>` | Emitir un código infrarrojo (v2.4) |
+| `R,<S\|N\|Y>,<dirección>,<comando>,<repeticiones>[,<bits>]` | Emitir un código infrarrojo (v2.4). Sony desde la v2.7, con sus bits (12 si no van) |
 | `J,<juego>` | Abrir un juego; hoy solo `snake` (v2.6) |
 | `V,L` | Se prendió una luz: la mascota se agita (v2.6) |
 
@@ -211,18 +221,33 @@ Con `arduino-cli`, desde la carpeta `firmware`:
 arduino-cli compile -b arduino:avr:uno mk16_v2
 ```
 
-Compilar y subir de una (el puerto cambia según dónde se enchufe):
+**Desde el servidor**, que es donde está enchufado: se compila en el PC y se
+carga con `flashear_mk16.sh` (repo `homelab`, carpeta `teclado/`), que para
+el puente mientras avrdude usa el puerto:
 
 ```bash
-arduino-cli compile -b arduino:avr:uno -u -p COM3 mk16_v2
+arduino-cli compile -b arduino:avr:uno --output-dir build mk16_v2
+scp build/mk16_v2.ino.hex homelab:/tmp/
+ssh homelab homelab/flashear_mk16.sh /tmp/mk16_v2.ino.hex
 ```
 
-La v2.6.0 con amebas ocupa 28,8 KB de 31,5 KB de flash (91 %) y 1488 B de
-2048 B de RAM: lo mismo que la 2.5.0 en RAM aunque suma el snake (192 B),
-porque la grilla de las amebas pasó a 2 bits por celda y la de la generación
-siguiente vive en la pila solo mientras se calcula. Quedan ~560 B para la
-pila, que alcanzan. Los textos fijos del snake van desde la flash por el mismo
-motivo: como literales, eran 42 B de RAM.
+Enchufado a un PC, compilar y subir de una (el puerto cambia según dónde se
+enchufe):
+
+```bash
+arduino-cli compile -b arduino:avr:uno -u -p COM5 mk16_v2
+```
+
+La v2.7.0 con amebas ocupa 29,4 KB de 31,5 KB de flash (93 %) y 1513 B de
+2048 B de RAM; quedan ~535 B para la pila, que alcanzan. Sony costó 620 B de
+flash. El snake (192 B de RAM) entró en la 2.6.0 sin subir la RAM porque la
+grilla de las amebas pasó a 2 bits por celda y la de la generación siguiente
+vive en la pila solo mientras se calcula. Los textos fijos del snake van desde
+la flash por lo mismo (como literales, eran 42 B de RAM), y `letraProtocolo`
+usa `if` y no `switch`, que salía como una tabla de 21 B en la RAM.
+
+La mascota que no se elige no ocupa nada: solo se compila la de `config.h`.
+Sacar el capibara del código no libera memoria.
 
 Tiene infrarrojo y aun así ocupa menos que la 2.3.0: la etiqueta grande pasó
 de una fuente propia (`courB18`, 4,5 KB) a la fuente chica dibujada al doble

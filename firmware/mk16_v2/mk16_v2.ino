@@ -25,7 +25,22 @@ Pantalla pantalla;
 Snake    snake;
 Receptor rxBt, rxUsb;
 
-Print *const SALIDAS[] = {&Serial, &bt};
+// Con el cable al Mac mini el servidor habla por USB, y mientras lo haga el
+// Bluetooth calla: cada byte que SoftwareSerial transmite apaga las
+// interrupciones ~1 ms, y en ese rato el puerto USB (115200) pierde lo que
+// llega. Si el USB pasa T_SIN_ENLACE sin hablar, el Bluetooth vuelve.
+bool     huboUsb = false;
+uint32_t tUsb = 0;
+
+bool usbVivo() { return huboUsb && millis() - tUsb < cfg::T_SIN_ENLACE; }
+
+class SalidaBt : public Print {
+public:
+  size_t write(uint8_t c) override { return usbVivo() ? 1 : bt.write(c); }
+};
+SalidaBt salidaBt;
+
+Print *const SALIDAS[] = {&Serial, &salidaBt};
 
 // ---------- Estado de la aplicacion ----------
 
@@ -152,7 +167,8 @@ void enviarCombinacion(uint8_t id) {
   pantalla.destellarEnlace(millis());
 }
 
-void enviarInfrarrojo(char protocolo, uint16_t direccion, uint16_t comando) {
+// Sony suma los bits de la trama (12, 15 o 20): hacen falta para emitirla igual.
+void enviarInfrarrojo(char protocolo, uint16_t direccion, uint16_t comando, uint8_t bits) {
   for (Print *s : SALIDAS) {
     s->print(F("X,"));
     s->print(protocolo);
@@ -162,6 +178,10 @@ void enviarInfrarrojo(char protocolo, uint16_t direccion, uint16_t comando) {
     s->print(',');
     if (comando > 0xFF) imprimirHex2(*s, comando >> 8);
     imprimirHex2(*s, comando & 0xFF);
+    if (protocolo == 'Y') {
+      s->print(',');
+      s->print(bits);
+    }
     s->println();
   }
   pantalla.destellarEnlace(millis());
@@ -238,7 +258,8 @@ void dibujarInfo(uint32_t ahora) {
   pantalla.mostrarRenglon(3, texto, false);
   if (huboLatido) {
     snprintf_P(texto, sizeof(texto), PSTR("Enlace  %s %lus"),
-               enlazado ? "ok" : "no", (unsigned long)((ahora - tLatido) / 1000));
+               enlazado ? (usbVivo() ? "usb" : "bt") : "no",
+               (unsigned long)((ahora - tLatido) / 1000));
   } else {
     strcpy_P(texto, PSTR("Enlace  nunca"));
   }
@@ -420,12 +441,14 @@ void alCuenta(char *segundos, uint32_t ahora) {
   if (vista == VISTA_PRINCIPAL) dibujarLineaInferior();
 }
 
-// R,<S|N>,<direccion>,<comando>,<repeticiones>. El receptor se para mientras
-// emite: si no, se escucha a si mismo rebotando en la pared.
+// R,<S|N|Y>,<direccion>,<comando>,<repeticiones>[,<bits, solo Sony>]. El
+// receptor se para mientras emite: si no, se escucha a si mismo rebotando en
+// la pared.
 void alEmitir(char *protocolo) {
   char *direccion = siguienteCampo(protocolo);
   char *comando = direccion ? siguienteCampo(direccion) : nullptr;
   char *repeticiones = comando ? siguienteCampo(comando) : nullptr;
+  char *bits = repeticiones ? siguienteCampo(repeticiones) : nullptr;
   if (!comando) return;
 
   const uint16_t d = leerHex(direccion), c = leerHex(comando);
@@ -433,6 +456,7 @@ void alEmitir(char *protocolo) {
   IrReceiver.stop();
   if (protocolo[0] == 'S') IrSender.sendSamsung(d, c, r);
   else if (protocolo[0] == 'N') IrSender.sendNEC(d, c, r);
+  else if (protocolo[0] == 'Y') IrSender.sendSony(d, c, r, bits ? atoi(bits) : SIRCS_12_PROTOCOL);
   IrReceiver.start();
   pantalla.destellarEnlace(millis());
 }
@@ -443,7 +467,7 @@ void atenderInfrarrojo() {
   const IRData &datos = IrReceiver.decodedIRData;
   const char letra = letraProtocolo(datos.protocol);
   if (letra && !(datos.flags & IRDATA_FLAGS_IS_REPEAT)) {
-    enviarInfrarrojo(letra, datos.address, datos.command);
+    enviarInfrarrojo(letra, datos.address, datos.command, datos.numberOfBits);
   }
   IrReceiver.resume();
 }
@@ -488,7 +512,10 @@ void atenderServidor(uint32_t ahora) {
   }
   while (Serial.available()) {
     char *linea = rxUsb.alimentar(Serial.read());
-    if (linea) procesarLinea(linea, ahora);
+    if (!linea) continue;
+    huboUsb = true;
+    tUsb = ahora;
+    procesarLinea(linea, ahora);
   }
 }
 

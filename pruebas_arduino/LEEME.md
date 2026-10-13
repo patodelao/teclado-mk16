@@ -55,3 +55,18 @@ actividad.
 Para cambiar el dibujo, edita `mascota_cuadros.txt` (`#` = píxel encendido,
 `.` = apagado) y corre `python generar_mascota.py` dentro de la carpeta.
 Eso regenera `mascota.h`.
+
+## Sketch 07: LED infrarrojo
+
+`07_led_ir_blink` prende y apaga el LED IR de D12 una vez por segundo, junto
+con el LED de la placa (D13). El infrarrojo no se ve a simple vista, pero sí
+con la cámara del celular (la frontal suele verlo mejor).
+
+| Lo que se ve | Qué significa |
+|---|---|
+| Un punto morado que parpadea en la cámara | El LED IR y su cableado están bien |
+| Parpadea el LED de la placa, pero en la cámara nada | El LED IR está al revés (la pata larga va hacia la resistencia y D12), mal soldado, o no es el emisor: el emisor suele ser transparente; el negro de los kits es el receptor o un fotodiodo |
+| Tampoco parpadea el LED de la placa | El sketch no se cargó |
+
+Después de la prueba hay que volver a cargar el firmware del teclado
+(`firmware/mk16_v2`).

@@ -235,7 +235,8 @@ Enchufado a un PC, compilar y subir de una (el puerto cambia según dónde se
 enchufe):
 
 ```bash
-arduino-cli compile -b arduino:avr:uno -u -p COM5 mk16_v2
+arduino-cli compile -b arduino:avr:uno -u -p /dev/ttyACM0 mk16_v2
+# Uno original: /dev/ttyACM0 · clon con CH340: /dev/ttyUSB0 (mira con: ls /dev/tty{ACM,USB}*)
 ```
 
 La v2.7.0 con amebas ocupa 29,4 KB de 31,5 KB de flash (93 %) y 1513 B de

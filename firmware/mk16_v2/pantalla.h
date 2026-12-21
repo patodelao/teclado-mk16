@@ -166,6 +166,30 @@ public:
     oled_.setInverseFont(0);
   }
 
+  // La grilla de la vista principal: las 16 teclas en letra chica, debajo de
+  // la barra. Las tres primeras filas de teclas van una por fila de tiles
+  // (GRILLA_FILA.. +2); la ultima es una cruceta de flechas y se dibuja como
+  // tal, en dos filas y a la derecha:
+  //                [ ↑ ]
+  //          [ ← ] [ ↓ ] [ → ]
+  // Invertida: la tecla esta apretada o lo que maneja esta prendido.
+  void mostrarCeldaChica(uint8_t id, const char *etiqueta, bool inversa) {
+    const uint8_t ancho = CELDA_ANCHO;
+    char celda[ancho + 1];
+    rellenar(celda, etiqueta, ancho, (ancho - min((uint8_t)strlen(etiqueta), ancho)) / 2);
+    uint8_t col = (id % cfg::N_COLS) * ancho, fila = GRILLA_FILA + id / cfg::N_COLS;
+    if (id >= cfg::TECLA_ARRIBA) {
+      fila = CRUCETA_FILA + (id == cfg::TECLA_ARRIBA ? 0 : 1);
+      col = CRUCETA_COL;
+      if (id == cfg::TECLA_ARRIBA || id == cfg::TECLA_ABAJO) col += ancho;
+      else if (id == cfg::TECLA_DERECHA) col += 2 * ancho;
+    }
+    oled_.setFont(FUENTE_CHICA);
+    oled_.setInverseFont(inversa ? 1 : 0);
+    oled_.drawString(col, fila, celda);
+    oled_.setInverseFont(0);
+  }
+
   void mostrarRenglon(uint8_t fila, const char *texto, bool inversa) {
     char renglon[17];
     rellenar(renglon, texto, 16);
@@ -205,7 +229,10 @@ public:
 
 private:
   static const uint8_t CAJA_COL = 0, CAJA_FILA = 2, CAJA_ANCHO = 8, CAJA_ALTO = 2;
-  static const uint8_t PROGRESO_FILA = 5, PROGRESO_MAX = CAJA_ANCHO * 8;
+  // Filas de la vista principal: 1 a 3 la grilla; 4 y 5 la cruceta, con la
+  // barra de mantener a la izquierda de la ↑; 6 y 7 la linea de avisos.
+  static const uint8_t GRILLA_FILA = 1, CRUCETA_FILA = 4, CRUCETA_COL = 4;
+  static const uint8_t PROGRESO_FILA = 4, PROGRESO_MAX = CAJA_ANCHO * 8;
   static const uint8_t LINEA_COL = 0, LINEA_FILA = 6;
   static const uint8_t MASCOTA_COL = 10, MASCOTA_FILA = 2, MASCOTA_LADO = 6;
   static const uint8_t HORA_COL = 9, ENLACE_COL = 15;

@@ -4,7 +4,7 @@
 #include <Arduino.h>
 
 #define NOMBRE_DISPOSITIVO "MK-16"   // maximo 8 caracteres
-#define VERSION_FIRMWARE   "2.7.0"
+#define VERSION_FIRMWARE   "2.8.1"
 
 // La mascota (ver mascota.h): MASCOTA_AMEBAS o MASCOTA_CAPIBARA.
 #define MASCOTA_AMEBAS

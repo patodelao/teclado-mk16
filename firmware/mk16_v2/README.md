@@ -18,8 +18,10 @@ encendido y el resultado de cada acción. El lado del servidor está en el repo
 - **Pantalla principal:** barra con el **modo de teclas** que manda el servidor
   (*Casa*, *Media*; sin servidor, el nombre del equipo), la **hora del
   servidor** y el estado del enlace (cruz si no hay servidor). Debajo, desde
-  la v2.8, **las 16 teclas del modo actual** siempre a la vista, en una grilla
-  4×4 de letra chica con cada etiqueta en su lugar: en video inverso las
+  la v2.8, **las 16 teclas del modo actual** siempre a la vista, en letra
+  chica con cada etiqueta en su lugar: tres filas de cuatro y, desde la
+  v2.8.1, la última fila dibujada como lo que es, una **cruceta** de flechas
+  (↑ arriba, ← ↓ → debajo, a la derecha). En video inverso las
   **activas** (lo que manejan está prendido) y la que se está apretando. Así
   se ve en todo momento en qué modo se está y qué hace cada tecla. Abajo, la
   barra de mantener y una línea que muestra el contador histórico o, por 3 s,
@@ -30,7 +32,7 @@ encendido y el resultado de cada acción. El lado del servidor está en el repo
   teclado cuenta con su propio reloj en la línea inferior (*PC 0:19*). La usa
   el apagado del PC.
 - **Mantener:** las teclas con acción al mantener muestran una barra de
-  progreso bajo la grilla; a los 0,6 s se dispara.
+  progreso a la izquierda de la ↑; a los 0,6 s se dispara.
 - **ESC es del teclado** y no se envía como tecla. **Tocarla sola** manda
   `F,00` y el servidor decide qué hace (hoy, cambiar de modo). **Mantenerla**
   muestra el **mapa** mientras se sostiene: la pantalla entera como grilla 4×4

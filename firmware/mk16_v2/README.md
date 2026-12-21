@@ -17,14 +17,20 @@ encendido y el resultado de cada acción. El lado del servidor está en el repo
 
 - **Pantalla principal:** barra con el **modo de teclas** que manda el servidor
   (*Casa*, *Media*; sin servidor, el nombre del equipo), la **hora del
-  servidor** y el estado del enlace (cruz si no hay servidor). Abajo, la última tecla en grande,
-  la mascota y una línea que muestra el contador histórico o, por 3 s, el
-  **resultado de la última acción** que manda el servidor (*Pieza ON*).
+  servidor** y el estado del enlace (cruz si no hay servidor). Debajo, desde
+  la v2.8, **las 16 teclas del modo actual** siempre a la vista, en una grilla
+  4×4 de letra chica con cada etiqueta en su lugar: en video inverso las
+  **activas** (lo que manejan está prendido) y la que se está apretando. Así
+  se ve en todo momento en qué modo se está y qué hace cada tecla. Abajo, la
+  barra de mantener y una línea que muestra el contador histórico o, por 3 s,
+  el **resultado de la última acción** que manda el servidor (*Pieza ON*).
+  Hasta la v2.7 aquí iban la última tecla en grande y la mascota, que ahora
+  vive solo en el salvapantallas.
 - **Cuenta regresiva** (v2.1): el servidor manda los segundos una vez y el
   teclado cuenta con su propio reloj en la línea inferior (*PC 0:19*). La usa
   el apagado del PC.
 - **Mantener:** las teclas con acción al mantener muestran una barra de
-  progreso bajo la caja; a los 0,6 s se dispara y la caja se llena.
+  progreso bajo la grilla; a los 0,6 s se dispara.
 - **ESC es del teclado** y no se envía como tecla. **Tocarla sola** manda
   `F,00` y el servidor decide qué hace (hoy, cambiar de modo). **Mantenerla**
   muestra el **mapa** mientras se sostiene: la pantalla entera como grilla 4×4
@@ -76,7 +82,7 @@ Se elige con **una línea de `config.h`**:
 | Una luz que se prende (`V,L`) | nace un *glider* y seis jóvenes, y 4 s de generaciones rápidas | salta |
 | Una alerta (`A`) | todas se encogen a jóvenes | salta |
 | La casa duerme (`H`, último campo) | generaciones cada 2,5 s, una sola nueva cada 10 s, las maduras no palpitan | se duerme a los 3 s sin teclas, no a los 30 |
-| Vista principal | el rincón 6×6 del mundo | su dibujo de 48×48 |
+| Vista principal | no aparece desde la v2.8: ahí va la grilla de teclas | no aparece desde la v2.8 |
 | Salvapantallas | el mundo entero | el dibujo, centrado |
 | Flash / RAM (v2.7.0) | 29,4 KB / 1513 B | 30,5 KB / 1486 B |
 

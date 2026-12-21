@@ -240,9 +240,16 @@ void dibujarLineaInferior() {
   }
 }
 
+// Una tecla de la grilla: en la vista principal en letra chica (siempre a la
+// vista, debajo de la barra del modo) y en la del mapa, grande.
 void dibujarCelda(uint8_t id) {
   const bool inversa = ((activas ^ matriz.presionadas()) >> id) & 1;
-  pantalla.mostrarCelda(id, mapa.etiqueta(id), inversa);
+  if (vista == VISTA_PRINCIPAL) pantalla.mostrarCeldaChica(id, mapa.etiqueta(id), inversa);
+  else if (vista == VISTA_MAPA) pantalla.mostrarCelda(id, mapa.etiqueta(id), inversa);
+}
+
+void dibujarGrilla() {
+  for (uint8_t id = 0; id < cfg::N_TECLAS; id++) dibujarCelda(id);
 }
 
 void dibujarInfo(uint32_t ahora) {
@@ -281,11 +288,11 @@ void irA(uint8_t nueva, uint32_t ahora) {
       pantalla.mostrarBarra(modo);
       pantalla.mostrarHora(hora);
       pantalla.mostrarEnlace(enlazado);
+      dibujarGrilla();
       dibujarLineaInferior();
-      if (estadoPantalla != PANTALLA_APAGADA) pantalla.mostrarMascota(mascota);
       break;
     case VISTA_MAPA:
-      for (uint8_t id = 0; id < cfg::N_TECLAS; id++) dibujarCelda(id);
+      dibujarGrilla();
       break;
     case VISTA_INFO:
       dibujarInfo(ahora);
@@ -365,7 +372,7 @@ void copiarTexto(char *destino, const char *texto) {
 void fijarActivas(uint16_t nuevas) {
   const uint16_t cambiadas = nuevas ^ activas;
   activas = nuevas;
-  if (vista != VISTA_MAPA) return;
+  if (vista != VISTA_MAPA && vista != VISTA_PRINCIPAL) return;
   for (uint8_t id = 0; id < cfg::N_TECLAS; id++) {
     if ((cambiadas >> id) & 1) dibujarCelda(id);
   }
@@ -399,7 +406,7 @@ void alMapa(char *idTexto) {
 
   const uint8_t id = atoi(idTexto);
   mapa.fijar(id, atoi(banderas), etiqueta);
-  if (vista == VISTA_MAPA && id < cfg::N_TECLAS) dibujarCelda(id);
+  if (id < cfg::N_TECLAS) dibujarCelda(id);
 }
 
 void alAviso(const char *texto, uint32_t ahora) {
@@ -591,7 +598,8 @@ void alCombinacion(uint8_t id, bool presionada, uint32_t ahora) {
 void mostrarCombinacion(uint8_t id, uint32_t ahora) {
   if (vista != VISTA_PRINCIPAL) irA(VISTA_PRINCIPAL, ahora);
   pantalla.mostrarProgreso(0);
-  pantalla.mostrarTecla(mapa.etiqueta(cfg::TECLA_ESC), false);
+  dibujarCelda(cfg::TECLA_ESC);
+  dibujarCelda(id);
   teclaProgreso = id;
   duracionProgreso = cfg::T_COMBINACION;
   dibujarLineaInferior();
@@ -660,9 +668,8 @@ void alCambiarTecla(uint8_t id, bool presionada) {
         teclaProgreso = id;
         duracionProgreso = cfg::T_MANTENER;
       }
-      pantalla.mostrarTecla(mapa.etiqueta(id), presionada && !conBarra);
+      dibujarCelda(id);
       if (presionada) dibujarLineaInferior();
-      if (presionada) pantalla.mostrarMascota(mascota);
       break;
     }
     case VISTA_MAPA:
@@ -683,7 +690,6 @@ void alMantener(uint8_t id, uint32_t ahora) {
     return;
   }
   enviarMantener(id);
-  if (vista == VISTA_PRINCIPAL && mapa.mantiene(id)) pantalla.mostrarTecla(mapa.etiqueta(id), true);
 }
 
 uint32_t msJuntas(uint8_t id, uint32_t ahora) {
@@ -719,7 +725,6 @@ void revisarMantener(uint32_t ahora) {
         pantalla.mostrarProgreso(0);
       }
       enviarCombinacion(id);
-      if (vista == VISTA_PRINCIPAL) pantalla.mostrarTecla(mapa.etiqueta(cfg::TECLA_ESC), true);
     }
   }
 
@@ -775,10 +780,9 @@ void loop() {
 
   mascota.actualizar(ahora);
   if (estadoPantalla != PANTALLA_APAGADA) {
-    if (mascota.huboCambio()) {
-      if (vista == VISTA_PRINCIPAL) pantalla.mostrarMascota(mascota);
-      else if (vista == VISTA_SALVAPANTALLAS) pantalla.mostrarSalvapantallas(mascota);
-    }
+    // La mascota ya no vive en la vista principal (ahi va la grilla de
+    // teclas): solo en el salvapantallas.
+    if (mascota.huboCambio() && vista == VISTA_SALVAPANTALLAS) pantalla.mostrarSalvapantallas(mascota);
   }
 
   if (vista == VISTA_INFO && (ahora - tInfo) >= cfg::T_INFO) dibujarInfo(ahora);

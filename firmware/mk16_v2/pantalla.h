@@ -166,6 +166,19 @@ public:
     oled_.setInverseFont(0);
   }
 
+  // La grilla de la vista principal: las 16 teclas en letra chica, una fila
+  // de tiles por fila de teclas (filas GRILLA_FILA.. +3), debajo de la barra.
+  // Invertida: la tecla esta apretada o lo que maneja esta prendido.
+  void mostrarCeldaChica(uint8_t id, const char *etiqueta, bool inversa) {
+    const uint8_t ancho = CELDA_ANCHO;
+    char celda[ancho + 1];
+    rellenar(celda, etiqueta, ancho, (ancho - min((uint8_t)strlen(etiqueta), ancho)) / 2);
+    oled_.setFont(FUENTE_CHICA);
+    oled_.setInverseFont(inversa ? 1 : 0);
+    oled_.drawString((id % cfg::N_COLS) * ancho, GRILLA_FILA + id / cfg::N_COLS, celda);
+    oled_.setInverseFont(0);
+  }
+
   void mostrarRenglon(uint8_t fila, const char *texto, bool inversa) {
     char renglon[17];
     rellenar(renglon, texto, 16);
@@ -206,6 +219,7 @@ public:
 private:
   static const uint8_t CAJA_COL = 0, CAJA_FILA = 2, CAJA_ANCHO = 8, CAJA_ALTO = 2;
   static const uint8_t PROGRESO_FILA = 5, PROGRESO_MAX = CAJA_ANCHO * 8;
+  static const uint8_t GRILLA_FILA = 1;   // filas 1 a 4: la grilla; la 5, la barra de mantener
   static const uint8_t LINEA_COL = 0, LINEA_FILA = 6;
   static const uint8_t MASCOTA_COL = 10, MASCOTA_FILA = 2, MASCOTA_LADO = 6;
   static const uint8_t HORA_COL = 9, ENLACE_COL = 15;

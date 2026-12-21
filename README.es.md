@@ -22,13 +22,12 @@ acción.
 - **Memoria al límite**: un **Snake** a pantalla completa corre en el
   teclado, con el cuerpo empaquetado en 3 bits por celda (192 bytes en vez de
   1 KB), y la OLED se dibuja por tiles sin framebuffer.
-- **Una mascota que reacciona a la casa**: una colonia de amebas que vive el
-  Juego de la Vida de Conway (o un capibara), elegible al compilar, que se
-  agita cuando se prende una luz, se encoge con las alertas y duerme con la
-  tele apagada.
+- **El teclado se ve en la pantalla**: el modo y las 16 teclas en su lugar,
+  siempre, con las que tienen algo encendido llenas; cambia en el acto con el
+  modo.
 - **Infrarrojo** (Samsung, NEC y Sony) para los monitores, además de
-  combinaciones, acciones al mantener, cuenta regresiva, atenuación de
-  pantalla y estadísticas de pulsaciones.
+  combinaciones, acciones al mantener, cuenta regresiva y
+  estadísticas de pulsaciones.
 - **Método para poner en marcha el hardware**: siete sketches de prueba, uno
   por subsistema (I²C, OLED, matriz, Bluetooth, IR...), cada uno con su tabla
   de fallas.
@@ -37,14 +36,13 @@ acción.
 
 | Carpeta | Contenido |
 |---|---|
-| [`firmware/mk16_v2/`](firmware/mk16_v2) | Firmware principal: protocolo, pantallas, mascota, snake. Documentación completa en su README |
+| [`firmware/mk16_v2/`](firmware/mk16_v2) | Firmware principal: protocolo, pantallas, snake. Documentación completa en su README |
 | [`pruebas_arduino/`](pruebas_arduino) | Sketches de prueba y tabla de conexionado, en orden |
 
 ## Compilar
 
 IDE de Arduino o `arduino-cli`, placa **Arduino Uno**, librerías **U8g2** e
-**IRremote**. Abrir `firmware/mk16_v2/mk16_v2.ino`, elegir la mascota en
-`config.h` y subir.
+**IRremote**. Abrir `firmware/mk16_v2/mk16_v2.ino` y subir.
 
 ## Licencia
 

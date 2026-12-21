@@ -26,11 +26,10 @@ of each action.
 - **Tight memory budget**: a full-screen **Snake** game runs on the keyboard
   with the snake's body packed into 3 bits per cell (192 bytes instead of
   1 KB), and the OLED is drawn tile by tile with no frame buffer.
-- **A pet that reacts to the house**: a colony of amoebas living Conway's Game
-  of Life (or a capybara), selectable at compile time, that gets excited when
-  a light turns on, shrinks on alerts and sleeps when the TV is off.
+- **The keypad mirrored on screen**: the current mode and all 16 keys in place,
+  always visible, with active ones filled in; it updates as the mode changes.
 - **Infrared** (Samsung, NEC and Sony) to control the monitors, plus key
-  combos, hold actions, countdowns, screen dimming and press statistics.
+  combos, hold actions, countdowns and press statistics.
 - **Hardware bring-up method**: seven small test sketches, one per subsystem
   (I²C, OLED, matrix, Bluetooth, IR...), each with a troubleshooting table.
 
@@ -38,7 +37,7 @@ of each action.
 
 | Folder | Contents |
 |---|---|
-| [`firmware/mk16_v2/`](firmware/mk16_v2) | Main firmware: protocol, screens, pet, Snake. Full documentation (in Spanish) in its README |
+| [`firmware/mk16_v2/`](firmware/mk16_v2) | Main firmware: protocol, screens, Snake. Full documentation (in Spanish) in its README |
 | [`pruebas_arduino/`](pruebas_arduino) | Bring-up sketches and wiring table, in run order |
 
 ## Hardware
@@ -53,8 +52,7 @@ of each action.
 ## Build
 
 Arduino IDE or `arduino-cli`, board **Arduino Uno**, libraries **U8g2** and
-**IRremote**. Open `firmware/mk16_v2/mk16_v2.ino`, pick the pet in `config.h`
-and upload.
+**IRremote**. Open `firmware/mk16_v2/mk16_v2.ino` and upload.
 
 ## License
 

@@ -1,8 +1,8 @@
 # MK-16: firmware del teclado custom
 
-> **`mk16_v2` es el firmware principal.** La carpeta `mk16`, con el capibara
-> como única mascota, quedó en la historia de git: etiqueta `mascota-capibara`
-> (2.4.0). El capibara sigue disponible acá como mascota elegible.
+> **`mk16_v2` es el firmware principal.** Las mascotas quedaron en la historia
+> de git: el Juego de la Vida hasta la 2.7.0, y la carpeta `mk16`, con el
+> capibara, en la etiqueta `mascota-capibara` (2.4.0).
 
 Firmware para el teclado de 16 teclas: Arduino Uno, matriz 4×4 con diodos,
 OLED SSD1306 128×64 y Bluetooth HC-06.
@@ -15,22 +15,22 @@ encendido y el resultado de cada acción. El lado del servidor está en el repo
 
 ## Qué hace
 
-- **Pantalla principal:** barra con el **modo de teclas** que manda el servidor
-  (*Casa*, *Media*; sin servidor, el nombre del equipo), la **hora del
-  servidor** y el estado del enlace (cruz si no hay servidor). Abajo, la última tecla en grande,
-  la mascota y una línea que muestra el contador histórico o, por 3 s, el
-  **resultado de la última acción** que manda el servidor (*Pieza ON*).
+- **Pantalla principal** (desde la v2.8), siempre a la vista: arriba la barra con
+  el **modo de teclas** que manda el servidor (*Casa*, *Media*...; sin servidor,
+  el nombre del equipo), la **hora** y el estado del enlace (cruz si no hay
+  servidor). En el medio, **las 16 teclas en su lugar**, llenas las que tienen
+  algo encendido; cambian en el acto con el modo, y la que se aprieta se
+  invierte. Abajo, el contador histórico o, por 3 s, el **resultado de la última
+  acción** que manda el servidor (*Pieza ON*).
 - **Cuenta regresiva** (v2.1): el servidor manda los segundos una vez y el
   teclado cuenta con su propio reloj en la línea inferior (*PC 0:19*). La usa
   el apagado del PC.
 - **Mantener:** las teclas con acción al mantener muestran una barra de
-  progreso bajo la caja; a los 0,6 s se dispara y la caja se llena.
+  progreso en el renglón de abajo; a los 0,6 s se dispara.
 - **ESC es del teclado** y no se envía como tecla. **Tocarla sola** manda
-  `F,00` y el servidor decide qué hace (hoy, cambiar de modo). **Mantenerla**
-  muestra el **mapa** mientras se sostiene: la pantalla entera como grilla 4×4
-  con la etiqueta de cada tecla en su lugar, en video inverso las activas. A
-  los 3 s pasa a los **datos del equipo**: pulsaciones, tiempo encendido,
-  enlace, hora, crc del mapa y líneas descartadas.
+  `F,00` y el servidor decide qué hace (hoy, cambiar de modo). **Mantenerla** 3 s
+  muestra los **datos del equipo** mientras se sostiene: pulsaciones, tiempo
+  encendido, enlace, hora, crc del mapa y líneas descartadas.
 - **Combinaciones** (v2.2, en cualquier orden desde la v2.3, medio segundo
   desde la v2.5): con ESC apretada, las demás teclas no se envían como
   teclas. Si ESC y otra quedan apretadas juntas medio segundo (una barra
@@ -46,51 +46,14 @@ encendido y el resultado de cada acción. El lado del servidor está en el repo
 - **Cable USB al Mac mini** (v2.7): el servidor le habla por USB y, mientras
   lo haga, el Bluetooth calla (ver abajo). Por ahí también se flashea, desde
   el servidor.
-- **Alertas** del servidor: despiertan la pantalla y quedan en video inverso
+- **Alertas** del servidor: quedan en video inverso
   hasta la próxima tecla.
 - Contador histórico de pulsaciones, guardado en la EEPROM.
-- **Mascota elegible** al compilar (ver abajo): una colonia de amebas que
-  vive el Juego de la Vida de Conway, o el capibara. Desde la v2.6 **reacciona
-  a la casa**: se agita cuando se prende una luz, se asusta con una alerta y
-  duerme con la tele apagada o de noche.
 - **Snake** (v2.6): un juego a pantalla completa que corre entero en el
   teclado. Lo abre el servidor con `J,snake` (hoy, ESC + → en Media); ver
   abajo.
-- **Salvapantallas:** al entrar en reposo, la mascota pasa a pantalla
-  completa; cualquier tecla, aviso o alerta vuelve a la vista principal.
-- Ahorro de pantalla: atenúa a los 30 s sin actividad y apaga a los 5 min.
-  Cualquier tecla, aviso o alerta la despierta. El contraste lo ajusta el
-  servidor (de noche lo baja).
-
-## La mascota
-
-Se elige con **una línea de `config.h`**:
-
-```cpp
-#define MASCOTA_AMEBAS      // o MASCOTA_CAPIBARA
-```
-
-| | Amebas | Capibara |
-|---|---|---|
-| Qué hace | Juego de la Vida en un mundo de 16×8: cada tecla siembra una ameba, y si la colonia se extingue o se estanca, llega un *glider*. Las maduras palpitan | Respira, parpadea, salta al presionar una tecla y se duerme tras 30 s sin teclas |
-| Una luz que se prende (`V,L`) | nace un *glider* y seis jóvenes, y 4 s de generaciones rápidas | salta |
-| Una alerta (`A`) | todas se encogen a jóvenes | salta |
-| La casa duerme (`H`, último campo) | generaciones cada 2,5 s, una sola nueva cada 10 s, las maduras no palpitan | se duerme a los 3 s sin teclas, no a los 30 |
-| Vista principal | el rincón 6×6 del mundo | su dibujo de 48×48 |
-| Salvapantallas | el mundo entero | el dibujo, centrado |
-| Flash / RAM (v2.7.0) | 29,4 KB / 1513 B | 30,5 KB / 1486 B |
-
-Todo lo demás —pantalla, vistas, protocolo, infrarrojo— es igual con las dos,
-porque las dos le ofrecen lo mismo a la pantalla: el dibujo de cualquier tile
-de 8×8 (`tile()`), si cambió desde la última vez (`huboCambio()`) y la pose de
-la presentación; y al programa, las reacciones a la casa (`agitar()`,
-`asustar()`, `dormir()`). Por eso una mascota nueva es un `mascota_<nombre>.h`
-con esas funciones y una línea más en `mascota.h`.
-
-La casa duerme cuando el servidor sabe que la tele está apagada o es la hora
-de dormir de `[pantalla] noche` en `teclado.toml`. Una luz cuenta solo si está
-en `[luces]` y si el cambio es en vivo: los estados retenidos que llegan al
-reconectar al broker no agitan a nadie.
+- El contraste lo ajusta el servidor (de noche lo baja). La pantalla no se apaga
+  sola.
 
 ## El snake
 
@@ -109,7 +72,6 @@ Mientras se juega:
   flechas de Media mandan flechas al PC; jugando, no.
 - La ESC con que se sale no manda `F,00` al soltarla (no cambia de modo) ni
   muestra el mapa si se mantiene.
-- La pantalla no se atenúa; con el juego terminado, sí.
 - Una **alerta** o la **cuenta del apagado del PC** cierran el juego: la tecla
   que cancela el apagado en Media es ↓.
 
@@ -117,8 +79,7 @@ El cuerpo no se guarda como lista de posiciones (512 celdas × 2 bytes no
 caben en 2 KB de RAM): cada celda tiene 1 bit de ocupada y 2 bits con la
 dirección hacia el segmento siguiente, y la cola sigue esas direcciones. Son
 192 bytes. Como la OLED va sin framebuffer, cada celda que cambia redibuja el
-tile de 8 × 8 que la contiene, armado desde la cancha. Para hacerle lugar, la
-grilla de las amebas pasó a 2 bits por celda (de 256 B a 32 B).
+tile de 8 × 8 que la contiene, armado desde la cancha.
 
 ## Protocolo
 
@@ -150,17 +111,17 @@ hexadecimal (como NMEA). Las que no cierran se descartan:
 
 | Línea | Significado |
 |---|---|
-| `H,<HH:MM>,<crc>,<activas>[,<duerme>]` | Latido cada 5 s: hora, crc del mapa, máscara de teclas activas (hex) y, desde la v2.6, si la casa duerme (`1`). Sin el último campo, despierta |
+| `H,<HH:MM>,<crc>,<activas>[,<duerme>]` | Latido cada 5 s: hora, crc del mapa, máscara de teclas activas (hex). El último campo, si la casa duerme, era para la mascota: se ignora desde la v2.8 |
 | `L,<id>,<banderas>,<etiqueta>` | Una tecla del mapa. Banderas: 1 = mantener, 2 = repetir |
-| `T,<texto>` | Aviso breve (10 caracteres) en la línea inferior |
-| `A,<texto>` | Alerta: despierta la pantalla y se queda hasta la próxima tecla |
+| `T,<texto>` | Aviso breve (16 caracteres) en la línea inferior |
+| `A,<texto>` | Alerta: en video inverso, se queda hasta la próxima tecla |
 | `B,<contraste>` | Contraste de la pantalla activa, 0 a 255 |
 | `N,<nombre>` | Modo de teclas, para la barra (hasta 8 caracteres) |
 | `C,<segundos>,<texto>` | Cuenta regresiva en la línea inferior; `C,0,` la corta |
 | `P,` | "¿Estás ahí?": el teclado contesta con `S` en el acto (v2.3) |
 | `R,<S\|N\|Y>,<dirección>,<comando>,<repeticiones>[,<bits>]` | Emitir un código infrarrojo (v2.4). Sony desde la v2.7, con sus bits (12 si no van) |
 | `J,<juego>` | Abrir un juego; hoy solo `snake` (v2.6) |
-| `V,L` | Se prendió una luz: la mascota se agita (v2.6) |
+| `V,L` | Se prendió una luz: era para la mascota, se ignora desde la v2.8 |
 
 `id` va de `00` a `15` y vale `fila × 4 + columna`, contando desde la esquina
 superior izquierda. Ejemplo: `K,05,1,PEL`. Sin latidos durante 15 s el
@@ -185,13 +146,9 @@ mismo (`crc_mapa()` en `teclado_mk16.py`).
 | `matriz.h` | Escaneo y antirrebote de la matriz |
 | `enlace.h` | Recepción de líneas con checksum |
 | `infrarrojo.h` | Configuración de IRremote: pines y protocolos |
-| `mascota.h` | Elige la mascota según `config.h` |
-| `mascota_amebas.h` | La colonia de amebas (Juego de la Vida) y sus dibujos |
-| `mascota_capibara.h` | El capibara |
 | `juego_snake.h` | El snake |
 | `pantalla.h` | Todo lo que se dibuja en la OLED |
 | `graficos.h` | Iconos, generado desde `graficos/` |
-| `graficos_capibara.h` | Cuadros del capibara, generado desde `graficos/` |
 
 ## Cómo personalizarlo
 
@@ -203,11 +160,9 @@ mismo (`crc_mapa()` en `teclado_mk16.py`).
   aviso, reposo).
 - **Etiquetas de fábrica** (antes del primer mapa): `ETIQUETAS_FABRICA` en
   `teclas.h`, hasta 3 caracteres.
-- **Mascota:** `MASCOTA_AMEBAS` o `MASCOTA_CAPIBARA` en `config.h`.
-- **Dibujos:** los íconos y el capibara se editan en `graficos/iconos.txt` y
-  `graficos/mascota_cuadros.txt` (`#` = píxel encendido, `.` = apagado) y se
-  regeneran con `python generar_graficos.py` dentro de `graficos/`. Los de las
-  amebas son cuatro tiles a mano en `mascota_amebas.h`.
+- **Dibujos:** los íconos se editan en `graficos/iconos.txt` (`#` = píxel
+  encendido, `.` = apagado) y se regeneran con `python generar_graficos.py`
+  dentro de `graficos/`.
 
 ## Compilación
 
@@ -239,16 +194,10 @@ arduino-cli compile -b arduino:avr:uno -u -p /dev/ttyACM0 mk16_v2
 # Uno original: /dev/ttyACM0 · clon con CH340: /dev/ttyUSB0 (mira con: ls /dev/tty{ACM,USB}*)
 ```
 
-La v2.7.0 con amebas ocupa 29,4 KB de 31,5 KB de flash (93 %) y 1513 B de
-2048 B de RAM; quedan ~535 B para la pila, que alcanzan. Sony costó 620 B de
-flash. El snake (192 B de RAM) entró en la 2.6.0 sin subir la RAM porque la
-grilla de las amebas pasó a 2 bits por celda y la de la generación siguiente
-vive en la pila solo mientras se calcula. Los textos fijos del snake van desde
-la flash por lo mismo (como literales, eran 42 B de RAM), y `letraProtocolo`
-usa `if` y no `switch`, que salía como una tabla de 21 B en la RAM.
-
-La mascota que no se elige no ocupa nada: solo se compila la de `config.h`.
-Sacar el capibara del código no libera memoria.
+La v2.8.0 ocupa 26,4 KB de 32,3 KB de flash (81 %) y 1470 B de 2048 B de RAM;
+quedan 578 B para la pila. Los textos fijos del snake van desde la flash para no
+gastar RAM, y `letraProtocolo` usa `if` y no `switch`, que salía como una tabla
+de 21 B en la RAM.
 
 Tiene infrarrojo y aun así ocupa menos que la 2.3.0: la etiqueta grande pasó
 de una fuente propia (`courB18`, 4,5 KB) a la fuente chica dibujada al doble

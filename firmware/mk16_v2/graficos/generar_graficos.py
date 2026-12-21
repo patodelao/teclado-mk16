@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """
-Genera, a partir de iconos.txt y mascota_cuadros.txt:
-  ../graficos.h          los iconos, que usan todas las mascotas
-  ../graficos_capibara.h los cuadros del capibara (MASCOTA_CAPIBARA en config.h)
+Genera ../graficos.h (los iconos) a partir de iconos.txt.
 
 Uso (desde esta carpeta):
     python generar_graficos.py
@@ -51,11 +49,6 @@ def fila_de_tiles(filas, fila_tile, ancho):
     return "{" + ",".join(salida) + "}"
 
 
-ANCHO_MASCOTA = 48
-cuadros = leer_bloques("mascota_cuadros.txt", ANCHO_MASCOTA)
-alto = len(cuadros[0][1])
-if any(len(f) != alto for _, f in cuadros):
-    raise SystemExit("mascota_cuadros.txt: todos los cuadros deben tener el mismo alto")
 iconos = leer_bloques("iconos.txt", 8)
 
 CABECERA = [
@@ -73,28 +66,5 @@ for nombre, filas in iconos:
     h += [f"  {fila_de_tiles(filas, t, 8)}," for t in range(tiles)]
     h.append("};")
 
-c = CABECERA + [
-    "",
-    f"#define MASCOTA_TILES_ANCHO {ANCHO_MASCOTA // 8}",
-    f"#define MASCOTA_TILES_ALTO  {alto // 8}",
-    "",
-    "enum {",
-]
-c += [f"  MASCOTA_{nombre}," for nombre, _ in cuadros]
-c += [
-    "  MASCOTA_N_CUADROS",
-    "};",
-    "",
-    "// [cuadro][fila de tiles][columna de pixeles]",
-    "const uint8_t MASCOTA[MASCOTA_N_CUADROS][MASCOTA_TILES_ALTO][MASCOTA_TILES_ANCHO * 8] PROGMEM = {",
-]
-for nombre, filas in cuadros:
-    c.append(f"  {{ // {nombre}")
-    c += [f"    {fila_de_tiles(filas, t, ANCHO_MASCOTA)}," for t in range(alto // 8)]
-    c.append("  },")
-c.append("};")
-
 (AQUI.parent / "graficos.h").write_text("\n".join(h) + "\n", encoding="utf-8", newline="\n")
-(AQUI.parent / "graficos_capibara.h").write_text("\n".join(c) + "\n", encoding="utf-8", newline="\n")
-total = len(cuadros) * ANCHO_MASCOTA * alto // 8
-print(f"graficos.h: {len(iconos)} iconos | graficos_capibara.h: {len(cuadros)} cuadros, {total} bytes de flash")
+print(f"graficos.h: {len(iconos)} iconos")
